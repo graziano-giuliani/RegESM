@@ -869,7 +869,7 @@ module mod_esmf_rtm
 !     Run RTM component
 !-----------------------------------------------------------------------
 
-      call RTM_Run(istart, iend, restarted, imonth, iday)
+      call RTM_Run(istart, iend, imonth, iday)
 
 !-----------------------------------------------------------------------
 !     Put export fields
@@ -1058,11 +1058,10 @@ module mod_esmf_rtm
                     ! It is needed to close water balance in the system.
                     ! Because we are a REGIONAL model, the balance CANNOT
                     ! be completely closed. We can zero it out.
-                    ! I have put here central Spain minimum runoff value.
                     if ( ptr(n,m) > 0.0d0 ) then
                       chym_runoff(n,m) = ptr(n,m)*sfac + addo
                     else
-                      chym_runoff(n,m) = (2.0d-7)*sfac + addo
+                      chym_runoff(n,m) = 0.0d0
                     end if
                   end if
                 end do

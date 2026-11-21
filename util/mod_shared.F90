@@ -324,9 +324,7 @@ module mod_shared
               if ( is_river(i,j) ) then
                 r = r + 1
                 rivers(r)%isActive = 1
-                rivers(r)%monfac(:) = 1.0
                 rivers(r)%eRadius = 12.0d0*ptr(i,j)**0.17
-                rivers(r)%dir = 0 ! River mouth direction, to be implemented
                 rivers(r)%iindex = i
                 rivers(r)%jindex = j
                 rivers(r)%lon = models(Iocean)%mesh(k)%glon(i,j)
@@ -340,7 +338,6 @@ module mod_shared
             rivers(r)%eRadius = ZERO_R8
             rivers(r)%iindex = ZERO_I4
             rivers(r)%jindex = ZERO_I4
-            rivers(r)%dir = 0
             rivers(r)%lon = ZERO_R8
             rivers(r)%lat = ZERO_R8
           end do
@@ -353,15 +350,6 @@ module mod_shared
           if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
                                  line=__LINE__, file=FILENAME)) return
           rivers(r)%isActive = ibuffer(1)
-
-          do i = 1, 12
-            dbuffer(1) = rivers(r)%monfac(i)
-            call ESMF_VMBroadcast(vm, bcstData=dbuffer, count=1,          &
-                                  rootPet=0, rc=rc)
-            if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
-                                   line=__LINE__, file=FILENAME)) return
-            rivers(r)%monfac(i) = dbuffer(1)
-          end do
 
           dbuffer(1) = rivers(r)%eRadius
           call ESMF_VMBroadcast(vm, bcstData=dbuffer, count=1,          &
@@ -422,11 +410,12 @@ module mod_shared
       type(ESMF_VM), intent(in) :: vm
       integer, intent(inout) :: rc
 
-      integer :: i, j, k, r, np, localPet, petCount, nRiver
+      integer :: i, j, k, r, np, ngood, localPet, petCount, nRiver
       integer :: imin, imax, jmin, jmax, pos(2), ibuffer(1)
-      real(8), dimension(:,:), allocatable :: distance
-      real(8), dimension(:), allocatable :: dbuffer2
-      real(8) :: totalArea, expectedArea, dbuffer1(1)
+      real(ESMF_KIND_R8), dimension(:,:), allocatable :: distance
+      real(ESMF_KIND_R8), dimension(:), allocatable :: dbuffer2
+      real(ESMF_KIND_R8) :: totalArea, expectedArea, dbuffer1(1)
+      real(ESMF_KIND_R8), dimension(:,:), allocatable :: mapping
 
       rc = ESMF_SUCCESS
 
@@ -447,7 +436,7 @@ module mod_shared
       end do
 
       if (localPet == 0) then
-        ! get index of used grid stencile (algorithm uses cross points)
+        ! get index of used grid stencil (algorithm uses cross points)
         k = minloc(models(Iocean)%mesh(:)%gtype, dim=1,                 &
                    mask=(models(Iocean)%mesh(:)%gtype == Icross))
 
@@ -463,7 +452,7 @@ module mod_shared
         end if
 
         do r = 1, nRiver
-          if (rivers(r)%isActive > 0) then
+          if ( rivers(r)%isActive > 0 ) then
             ! calculate distance to river point
             distance = ZERO_R8
             call gc_latlon(rivers(r)%lon, rivers(r)%lat,                &
@@ -519,34 +508,40 @@ module mod_shared
               write(*,fmt='(A,I5)')"[error] - Number of effected "//    &
                     "ocean grid points greater than ", MAX_MAPPED_GRID
               call ESMF_Finalize(endflag=ESMF_END_ABORT)
+            else if ( np <= 0 ) then
+              write(*,fmt='(A,I5,A)') "[error] - River "//              &
+                    "mouth with no ocean points in radius [", r, "]"
+              write(*,fmt='(A)')"[error] - Number of effected "//       &
+                    "ocean grid points null"
+              call ESMF_Finalize(endflag=ESMF_END_ABORT)
             end if
-            allocate(rivers(r)%mapTable(3,np))
 
-            np = ZERO_I4
+            allocate(mapping(3,np))
+            ngood = 0
             totalArea = ZERO_R8
             do i = imin, imax
               do j = jmin, jmax
-                if ((distance(i,j) <= rivers(r)%eRadius .and.           &
-                    (models(Iocean)%mesh(k)%gmsk(i,j) ==                &
+                if ((distance(i,j) <= rivers(r)%eRadius .and.         &
+                    (models(Iocean)%mesh(k)%gmsk(i,j) ==              &
                      models(Iocean)%isOcean))) then
-                  np = np+1
+                  ngood = ngood+1
                   ! calculate total area of mapped ocean grid points
                   totalArea = totalArea+models(Iocean)%mesh(k)%gare(i,j)
-                  rivers(r)%mapTable(1,np) = i
-                  rivers(r)%mapTable(2,np) = j
-                  rivers(r)%mapTable(3,np) =                            &
-                                        models(Iocean)%mesh(k)%gare(i,j)
+                  mapping(1,ngood) = i
+                  mapping(2,ngood) = j
+                  mapping(3,ngood) = models(Iocean)%mesh(k)%gare(i,j)
                 end if
               end do
             end do
 
-            rivers(r)%mapSize = np
+            rivers(r)%mapSize = ngood
             rivers(r)%mapArea = totalArea
-
+            allocate(rivers(r)%mapTable(3,ngood))
             ! calculate weights
-            do i = 1, np
-              rivers(r)%mapTable(3,i) = rivers(r)%mapTable(3,i)/totalArea
+            do i = 1, ngood
+              rivers(r)%mapTable(3,i) = mapping(3,i)/totalArea
             end do
+            deallocate(mapping)
           end if
         end do
 
@@ -573,7 +568,6 @@ module mod_shared
           if (.not. allocated(rivers(r)%mapTable)) then
             allocate(rivers(r)%mapTable(3,np))
           end if
-          if (np == 0) cycle
 
           ! broadcast total surface area effected by each river
           dbuffer1(1) = rivers(r)%mapArea

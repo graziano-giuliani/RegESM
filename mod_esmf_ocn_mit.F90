@@ -23,23 +23,43 @@ module mod_esmf_ocn
   use mod_types
   use mod_shared
 
-  use mod_mit_gcm, only : sNx, sNy, nSx, nSy, OLx, OLy, Nx, Ny,     &
+  use mod_mit_gcm, only : sNx, sNy, nSx, nSy, OLx, OLy, Nx, Ny,  &
                           nPx, nPy, myXGlobalLo, myYGlobalLo
 
   implicit none
+
   private
+
+  interface
+    subroutine MIT_INIT(mpic, iloop, myTime, myIter, myThid)
+      implicit none
+      integer :: mpic, iloop, myIter, myThid
+      real(8) :: myTime
+    end subroutine MIT_INIT
+    subroutine MIT_RUN(numIter,iloop,myTime,myIter,myThid)
+      implicit none
+      integer :: numIter, iloop, myIter, myThid
+      real(8) :: myTime
+    end subroutine MIT_RUN
+    subroutine MIT_FINALIZE(myTime,myIter,myThid)
+      implicit none
+      integer :: myIter, myThid
+      real(8) :: myTime
+    end subroutine MIT_FINALIZE
+  end interface
 
 #ifdef CHYM_SUPPORT
   logical :: firstT = .true.
 #endif
+  real(ESMF_KIND_R8), allocatable :: rdisall(:), rdisloc(:)
 
 !-----------------------------------------------------------------------
 ! Global module variables
 !-----------------------------------------------------------------------
 
-  real(8)  :: myTime = 0.0d0
+  real(ESMF_KIND_R8)  :: myTime = 0.0d0
   integer :: myThid = 1
-  integer :: iLoop = 0
+  integer :: iLoop = 1
   integer :: myIter = 0
   integer, allocatable :: mpi_myXGlobalLo(:), mpi_myYGlobalLo(:)
 
@@ -1048,9 +1068,9 @@ module mod_esmf_ocn
                                       rivers(i)%jindex, rc)
 
           if (localPet == 0) then
-            write(*,20) i, rivers(i)%dir, rivers(i)%eRadius,            &
-                        rivers(i)%lon, rivers(i)%lat,                   &
-                        rivers(i)%iindex, rivers(i)%jindex,             &
+            write(*,20) i, rivers(i)%eRadius,                &
+                        rivers(i)%lon, rivers(i)%lat,        &
+                        rivers(i)%iindex, rivers(i)%jindex,  &
                         rivers(i)%rootPet, 'ACTIVE'
           end if
         else
@@ -1065,9 +1085,9 @@ module mod_esmf_ocn
           end if
 
           if (localPet == 0) then
-            write(*,20) i, rivers(i)%dir, rivers(i)%eRadius,            &
-                        rivers(i)%lon, rivers(i)%lat,                   &
-                        rivers(i)%iindex, rivers(i)%jindex,             &
+            write(*,20) i, rivers(i)%eRadius,                 &
+                        rivers(i)%lon, rivers(i)%lat,         &
+                        rivers(i)%iindex, rivers(i)%jindex,   &
                         rivers(i)%rootPet, 'NOT ACTIVE!'
           end if
         end if
@@ -1088,7 +1108,7 @@ module mod_esmf_ocn
 !     Format definition
 !-----------------------------------------------------------------------
 
- 20   format(" RIVER(",I2.2,") - ",I4,3F8.2," [",I3.3,":",I3.3,"] - ",I4," ",A)
+ 20   format(" RIVER(",I2.2,") - ",3F8.2," [",I3.3,":",I3.3,"] - ",I4," ",A)
  30   format(" PET(",I4.4,") - DE(",I2.2,") - ", A20, " : ", 4I8)
 
     end subroutine OCN_SetGridArrays
@@ -1101,7 +1121,7 @@ module mod_esmf_ocn
 
       integer :: i, j, k, itemCount, localDECount, localPet, petCount
       character(ESMF_MAXSTR), allocatable :: itemNameList(:)
-      real(8), dimension(:,:), pointer :: ptr2d
+      real(ESMF_KIND_R8), dimension(:,:), pointer :: ptr2d
 
       type(ESMF_VM) :: vm
       type(ESMF_Field) :: field
@@ -1353,7 +1373,7 @@ module mod_esmf_ocn
       type(ESMF_GridComp) :: gcomp
       integer, intent(out) :: rc
 
-      real(8) :: trun
+      real(ESMF_KIND_R8) :: trun
       integer :: localPet, petCount, phase
       character(ESMF_MAXSTR) :: str1, str2
       integer :: iter
@@ -1643,6 +1663,12 @@ module mod_esmf_ocn
 
 #ifdef CHYM_SUPPORT
       if ( firstT ) then
+        if (riverOpt == 1) then
+          call ESMF_LogSetError(ESMF_FAILURE, rcToReturn=rc,        &
+               msg='riverOpt == 1 is not supported by MITgcm')
+          return
+        end if
+
         select case (trim(adjustl(itemNameList(i))))
         case ('rmsk')
           if (localPet .eq. 0) then
@@ -1660,13 +1686,14 @@ module mod_esmf_ocn
           if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
                                  line=__LINE__, file=FILENAME)) return
           nr = size(rivers, dim=1)
+          allocate(rdisall(nr), rdisloc(nr))
           do ii = 1, nr
             if (rivers(ii)%isActive > 0) then
               rivers(ii)%rootPet = findPet(vm, rivers(ii)%iindex, &
                                            rivers(ii)%jindex, rc)
-              if (localPet == 0 .and. debugLevel > 0) then
-                write(*,20) ii, rivers(ii)%dir, rivers(ii)%eRadius,  &
-                        rivers(ii)%lon, rivers(ii)%lat, &
+              if ( localPet == 0 ) then
+                write(*,20) ii, rivers(ii)%eRadius,           &
+                        rivers(ii)%lon, rivers(ii)%lat,       &
                         rivers(ii)%iindex, rivers(ii)%jindex, &
                         rivers(ii)%rootPet, 'ACTIVE'
               end if
@@ -2006,7 +2033,7 @@ module mod_esmf_ocn
 !-----------------------------------------------------------------------
 
 #ifdef CHYM_SUPPORT
- 20   format(" RIVER(",I4.4,") - ",I4,3F8.2," [",I3.3,":",I3.3,"] - ",I4," ",A)
+ 20   format(" RIVER(",I4.4,") - ",3F8.2," [",I3.3,":",I3.3,"] - ",I4," ",A)
 #endif
  60   format(' PET(',I3,') - DE(',I2,') - ', A20, ' : ', 4I8)
  70   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I1)
@@ -2294,8 +2321,7 @@ module mod_esmf_ocn
       real(ESMF_KIND_R8), intent(in) :: sfac, addo
       integer, intent(inout) :: rc
 
-      real(8) :: rdis(1), total
-      real(8), allocatable, save :: rdisall(:), rdisloc(:)
+      real(ESMF_KIND_R8) :: rdis, total
       integer :: i, j, k, r, ii, jj, bi, bj
       integer :: mm, ng, np, nr, localPet, petCount
       character(ESMF_MAXSTR) :: str
@@ -2333,7 +2359,6 @@ module mod_esmf_ocn
 
       ! get number of rivers
       nr = size(rivers, dim=1)
-      if (.not. allocated(rdisall)) allocate(rdisall(nr), rdisloc(nr))
 
       ! Each PET reads the discharge of the rivers it owns; a single
       ! reduction then gives every PET all discharges (one collective per
@@ -2342,61 +2367,54 @@ module mod_esmf_ocn
       do r = 1, nr
         if (rivers(r)%isActive > 0 .and. localPet == rivers(r)%rootPet) then
           rdis = ptr(rivers(r)%iindex,rivers(r)%jindex)
-          if (rdis(1) < TOL_R8) then
-            rdisloc(r) = (rdis(1)*sfac)+addo
+          if (rdis < TOL_R8) then
+            rdisloc(r) = (rdis*sfac)+addo
           end if
         end if
       end do
       call ESMF_VMAllReduce(vm, rdisloc, rdisall, nr,                  &
                             ESMF_REDUCE_SUM, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,   &
                              line=__LINE__, file=FILENAME)) return
-
       bi = 1
       bj = 1
       total = ZERO_R8
       do r = 1, nr
         if (rivers(r)%isActive > 0) then
-          rdis(1) = rdisall(r)
+          rdis = rdisall(r)
 
-          ! apply monthly correction factor
-          rdis = rdis*rivers(r)%monfac(mm)
-
+#ifndef CHYM_SUPPORT
           ! if river data is provided as monthly values (m^3/s), then
           ! overwrite river discharge data
           if (rivers(r)%isActive == 2) then
             rdis = rivers(r)%monfac(mm)
+          else
+            ! apply monthly correction factor
+            rdis = rdis*rivers(r)%monfac(mm)
           end if
-          total = total + rdis(1)
-
-          ! apply as point source
-          if (riverOpt == 1) then
-            call ESMF_LogSetError(ESMF_FAILURE, rcToReturn=rc,        &
-                 msg='riverOpt == 1 is not supported by MITgcm')
-            return
+#endif
+          total = total + rdis
 
           ! apply as surface boundary condition
-          else if (riverOpt == 2) then
-            ! distribute data to the mapped ocean grid points; the global
-            ! indices are converted directly to local ones (halo included,
-            ! as before)
-            np = rivers(r)%mapSize
-            do k = 1, np
-              i = int(rivers(r)%mapTable(1,k))
-              j = int(rivers(r)%mapTable(2,k))
-              ii = i-(myXGlobalLo-1+(bi-1)*sNx)
-              jj = j-(myYGlobalLo-1+(bj-1)*sNy)
-              if (ii >= 1-OLx .and. ii <= sNx+OLx .and.                &
-                  jj >= 1-OLy .and. jj <= sNy+OLy) then
-                runoff_ESMF(ii,jj,1,1) = runoff_ESMF(ii,jj,1,1)+        &
-                                         (rdis(1)/rivers(r)%mapArea)
-              end if
-            end do
-          end if
+          ! distribute data to the mapped ocean grid points; the global
+          ! indices are converted directly to local ones (halo included,
+          ! as before)
+          np = rivers(r)%mapSize
+          do k = 1, np
+            i = int(rivers(r)%mapTable(1,k))
+            j = int(rivers(r)%mapTable(2,k))
+            ii = i-(myXGlobalLo-1+(bi-1)*sNx)
+            jj = j-(myYGlobalLo-1+(bj-1)*sNy)
+            if (ii >= 1-OLx .and. ii <= sNx+OLx .and.                &
+                jj >= 1-OLy .and. jj <= sNy+OLy) then
+              runoff_ESMF(ii,jj,1,1) = runoff_ESMF(ii,jj,1,1)+        &
+                                       (rdis/rivers(r)%mapArea)
+            end if
+          end do
 
           ! print debug info
           if (localPet == 0 .and. debugLevel > 1) then
-            write(*,110) r, trim(str), rdis(1)
+            write(*,110) r, trim(str), rdis
           end if
         end if
       end do

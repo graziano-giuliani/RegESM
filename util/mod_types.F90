@@ -61,9 +61,11 @@ module mod_types
       real(ESMF_KIND_R8)  :: eRadius
       real(ESMF_KIND_R8)  :: lat, lon
       integer :: iindex, jindex
-      integer :: dir
       integer :: npoints
+#ifndef CHYM_SUPPORT
+      integer :: dir
       real(ESMF_KIND_R8)  :: monfac(12)
+#endif
       integer :: rootPet
       integer :: mapSize
       real(ESMF_KIND_R8)  :: mapArea
