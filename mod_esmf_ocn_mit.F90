@@ -1692,7 +1692,8 @@ module mod_esmf_ocn
               rivers(ii)%rootPet = findPet(vm, rivers(ii)%iindex, &
                                            rivers(ii)%jindex, rc)
               if ( localPet == 0 ) then
-                write(*,20) ii, rivers(ii)%eRadius,           &
+                write(*,20) ii, rivers(ii)%mapSize,           &
+                        rivers(ii)%eRadius,                   &
                         rivers(ii)%lon, rivers(ii)%lat,       &
                         rivers(ii)%iindex, rivers(ii)%jindex, &
                         rivers(ii)%rootPet, 'ACTIVE'
@@ -1705,7 +1706,7 @@ module mod_esmf_ocn
               minval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
               ' - ',                                                  &
               maxval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
-              ' km (list with debugLevel > 0)'
+              ' km'
           end if
           deallocate(farrayDst)
           firstT = .false.
@@ -2033,7 +2034,8 @@ module mod_esmf_ocn
 !-----------------------------------------------------------------------
 
 #ifdef CHYM_SUPPORT
- 20   format(" RIVER(",I4.4,") - ",3F8.2," [",I3.3,":",I3.3,"] - ",I4," ",A)
+ 20   format(" RIVER(",I4.4,") - ",I5.5,3F8.2, &
+             " [",I3.3,":",I3.3,"] - ",I4," ",A)
 #endif
  60   format(' PET(',I3,') - DE(',I2,') - ', A20, ' : ', 4I8)
  70   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I1)
@@ -2394,7 +2396,6 @@ module mod_esmf_ocn
           end if
 #endif
           total = total + rdis
-
           ! apply as surface boundary condition
           ! distribute data to the mapped ocean grid points; the global
           ! indices are converted directly to local ones (halo included,
@@ -2405,15 +2406,15 @@ module mod_esmf_ocn
             j = int(rivers(r)%mapTable(2,k))
             ii = i-(myXGlobalLo-1+(bi-1)*sNx)
             jj = j-(myYGlobalLo-1+(bj-1)*sNy)
-            if (ii >= 1-OLx .and. ii <= sNx+OLx .and.                &
+            if (ii >= 1-OLx .and. ii <= sNx+OLx .and.            &
                 jj >= 1-OLy .and. jj <= sNy+OLy) then
-              runoff_ESMF(ii,jj,1,1) = runoff_ESMF(ii,jj,1,1)+        &
-                                       (rdis/rivers(r)%mapArea)
+              runoff_ESMF(ii,jj,1,1) = runoff_ESMF(ii,jj,1,1)+   &
+                                   rdis*rivers(r)%mapTable(3,k)
             end if
           end do
 
           ! print debug info
-          if (localPet == 0 .and. debugLevel > 1) then
+          if ( localPet == 0 .and. debugLevel > 1 ) then
             write(*,110) r, trim(str), rdis
           end if
         end if

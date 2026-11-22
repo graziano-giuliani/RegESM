@@ -324,7 +324,7 @@ module mod_shared
               if ( is_river(i,j) ) then
                 r = r + 1
                 rivers(r)%isActive = 1
-                rivers(r)%eRadius = 12.0d0*ptr(i,j)**0.17
+                rivers(r)%eRadius = 12.0d0*ptr(i,j)**0.17 - 10.0d0
                 rivers(r)%iindex = i
                 rivers(r)%jindex = j
                 rivers(r)%lon = models(Iocean)%mesh(k)%glon(i,j)
@@ -466,7 +466,6 @@ module mod_shared
 
             ! check position indices and skip loop
             if (any(pos == 0)) then
-              allocate(rivers(r)%mapTable(3,0))
               cycle
             end if
 
@@ -516,7 +515,7 @@ module mod_shared
               call ESMF_Finalize(endflag=ESMF_END_ABORT)
             end if
 
-            allocate(mapping(3,np))
+            allocate(mapping(2,np))
             ngood = 0
             totalArea = ZERO_R8
             do i = imin, imax
@@ -529,7 +528,6 @@ module mod_shared
                   totalArea = totalArea+models(Iocean)%mesh(k)%gare(i,j)
                   mapping(1,ngood) = i
                   mapping(2,ngood) = j
-                  mapping(3,ngood) = models(Iocean)%mesh(k)%gare(i,j)
                 end if
               end do
             end do
@@ -539,7 +537,9 @@ module mod_shared
             allocate(rivers(r)%mapTable(3,ngood))
             ! calculate weights
             do i = 1, ngood
-              rivers(r)%mapTable(3,i) = mapping(3,i)/totalArea
+              rivers(r)%mapTable(1,i) = mapping(1,i)
+              rivers(r)%mapTable(2,i) = mapping(2,i)
+              rivers(r)%mapTable(3,i) = ONE_R8/totalArea
             end do
             deallocate(mapping)
           end if
