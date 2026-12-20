@@ -869,7 +869,7 @@ module mod_esmf_rtm
 !     Run RTM component
 !-----------------------------------------------------------------------
 
-      call RTM_Run(istart, iend, imonth, iday)
+      call RTM_Run(istart, iend, imonth, iday, iyear)
 
 !-----------------------------------------------------------------------
 !     Put export fields
