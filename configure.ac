@@ -22,6 +22,11 @@ AC_SUBST([PACKAGE_URL], ["https://github.com/uturuncoglu/RegESM"])
 
 #AC_PREREQ([2.64])
 
+AC_CONFIG_MACRO_DIRS([m4])
+
+# Flags given by the user are kept, the autoconf default is not used
+rcm_user_fcflags=${FCFLAGS+yes}
+
 LT_INIT
 
 AM_INIT_AUTOMAKE([foreign])
@@ -231,97 +236,84 @@ if eval "test x$DEBUG = x1"; then
   AC_SUBST(AM_CPPFLAGS)
 fi
 
+# The compiler is known from its own version message, not from its name:
+# wrappers, versioned names and full paths get the right flags
+AC_MSG_CHECKING([for the Fortran compiler vendor])
+RCM_FC_VENDOR([$FC], [fc_vendor])
+AC_MSG_RESULT([$fc_vendor])
+
+# The default -g -O2 would follow, and override, the -O3 or -O0 below
+case $fc_vendor in
+  gnu|intel|intel_llvm|nvhpc|ibm)
+    test "x$rcm_user_fcflags" = xyes || FCFLAGS=""
+    ;;
+  *)
+    AC_MSG_WARN([no compiler flags for FC=$FC ($fc_vendor): using $FCFLAGS])
+    ;;
+esac
+
 # Set debug/production flags
-if eval "test x$DEBUG = x1"; then
-  if eval "test x"$FC" = xg95"; then
-    FCFLAGS="-O0 -g -Wall -Wextra -fbounds-check -ftrace=full $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xgfortran"; then
-    FCFLAGS="-O0 -g -ffpe-trap=zero -fbacktrace \
-            -fdump-core -Wall -pedantic -Wconversion -Wsurprising -Waliasing \
-            -Wampersand -Warray-bounds -Wcharacter-truncation \
-            -Wline-truncation -Wintrinsics-std -Wno-tabs -Wunderflow \
-            -Wunused-parameter -Wno-align-commons $FCFLAGS -fbounds-check \
-            -fno-range-check -fopenmp"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$CXX" = xg++"; then
+if test "x$DEBUG" = x1; then
+  case $fc_vendor in
+    gnu)
+      FCFLAGS="-O0 -g -ffpe-trap=zero -fbacktrace \
+               -fdump-core -Wall -pedantic -Wconversion -Wsurprising \
+               -Waliasing -Wampersand -Warray-bounds -Wcharacter-truncation \
+               -Wline-truncation -Wintrinsics-std -Wno-tabs -Wunderflow \
+               -Wunused-parameter -Wno-align-commons $FCFLAGS -fbounds-check \
+               -fno-range-check -fopenmp"
+      ;;
+    intel)
+      FCFLAGS="-O0 -g -qopenmp \
+               -check arg_temp_created,bounds,format,output_conversion,uninit \
+               -traceback -warn all -fp-model precise -fp-model source -ftz \
+               -fimf-arch-consistency=true $FCFLAGS"
+      CXXFLAGS="-O0 -g"
+      ;;
+    intel_llvm)
+      FCFLAGS="-O0 -g -qopenmp \
+               -check bounds -traceback -warn all -fp-model precise \
+               -fp-model source -ftz \
+               -fimf-arch-consistency=true $FCFLAGS"
+      CXXFLAGS="-O0 -g"
+      ;;
+    nvhpc)
+      FCFLAGS="-Mbounds -Mcache_align -Mchkstk -Mdalign -Mdclchk \
+               -Mdepchk -Mrecursive -Msave -Ktrap=fp -O0 -g $FCFLAGS"
+      ;;
+    ibm)
+      FCFLAGS="-O0 -qsuppress=1501-245 -bnoquiet -qcheck \
+               -qffltrap=nanq,overflow -qmaxmem=-1 -qzerosize $FCFLAGS"
+      ;;
+  esac
+  if test "x$CXX" = xg++; then
     CXXFLAGS="-O0 -g"
-    AC_SUBST(CXXFLAGS)
   fi
-  if eval "test x"$FC" = xifort"; then
-    FCFLAGS="-O0 -g -qopenmp \
-             -check arg_temp_created,bounds,format,output_conversion,uninit \
-             -traceback -warn all -fp-model precise -fp-model source -ftz \
-             -fimf-arch-consistency=true $FCFLAGS"
-    CXXFLAGS="-O0 -g"
-    AC_SUBST(FCFLAGS)
-    AC_SUBST(CXXFLAGS)
-  fi
-  if eval "test x"$FC" = xifx"; then
-    FCFLAGS="-O0 -g -qopenmp \
-             -check bounds -traceback -warn all -fp-model precise \
-	     -fp-model source -ftz \
-             -fimf-arch-consistency=true $FCFLAGS"
-    CXXFLAGS="-O0 -g"
-    AC_SUBST(FCFLAGS)
-    AC_SUBST(CXXFLAGS)
-  fi
-  if eval "test x"$CXX" = xicpc"; then
+  if test "x$CXX" = xicpc; then
     CXXFLAGS="-O0 -g -Wall -Wcheck -std=c++11"
-    AC_SUBST(CXXFLAGS)
-  fi
-  if eval "test x"$FC" = xxlf2003"; then
-    FCFLAGS="-O0 -qsuppress=1501-245 -bnoquiet -qcheck -qffltrap=nanq,overflow \
-             -qmaxmem=-1 -qzerosize $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xsunf95"; then
-    FCFLAGS="-g -O0 -C -w3 -ansi -xfilebyteorder=big16:%all \
-             -D__DATE__="'`date +%D`'" -D__TIME__="'`date +%T`'" $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xpgf90 -o x"$FC" = xpgf95"; then
-    FCFLAGS="-Mbounds -Mcache_align -Mchkstk -Mdalign -Mdclchk \
-             -Mdepchk -Mrecursive -Msave -Ktrap=fp -O0 -g $FCFLAGS"
-    AC_SUBST(FCFLAGS)
   fi
 else
-  if eval "test x"$FC" = xg95"; then
-    FCFLAGS="-O3 $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xgfortran"; then
-    FCFLAGS="-O3 -mtune=native -fopenmp $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xifort"; then
-    FCFLAGS="-O3 -fp-model precise -fp-model source -ip $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xifx"; then
-    FCFLAGS="-O3 -fp-model precise -flto -xCORE-AVX512 \
-	    -fp-model source -qopenmp $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xxlf2003"; then
-    FCFLAGS="-qsuppress=1501-245 -bnoquiet -O3 -qstrict \
-             -qmaxmem=-1 -qzerosize $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xsunf95"; then
-    FCFLAGS="-O3 -xfilebyteorder=big16:%all \
-             -D__DATE__="'`date +%D`'" -D__TIME__="'`date +%T`'" $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$FC" = xpgf90 -o x"$FC" = xpgf95"; then
-    FCFLAGS="-fast $FCFLAGS"
-    AC_SUBST(FCFLAGS)
-  fi
-  if eval "test x"$CXX" = xicpc"; then
+  case $fc_vendor in
+    gnu)
+      FCFLAGS="-O3 -mtune=native -fopenmp $FCFLAGS"
+      ;;
+    intel)
+      FCFLAGS="-O3 -fp-model precise -fp-model source -ip $FCFLAGS"
+      ;;
+    intel_llvm)
+      FCFLAGS="-O3 -fp-model precise -flto -xCORE-AVX512 \
+               -fp-model source -qopenmp $FCFLAGS"
+      ;;
+    nvhpc)
+      FCFLAGS="-fast $FCFLAGS"
+      ;;
+    ibm)
+      FCFLAGS="-qsuppress=1501-245 -bnoquiet -O3 -qstrict \
+               -qmaxmem=-1 -qzerosize $FCFLAGS"
+      ;;
+  esac
+  if test "x$CXX" = xicpc; then
     CXXFLAGS="-O3 -std=c++11"
-    AC_SUBST(CXXFLAGS)
   fi
 fi
 
@@ -338,6 +330,13 @@ AC_SUBST(CPPFLAGS)
 
 # add MPI compiler
 ACX_MPI
+
+# The model is compiled with MPIFC, the flags were chosen for FC
+RCM_FC_VENDOR([$MPIFC], [mpifc_vendor])
+if test "$mpifc_vendor" != "$fc_vendor"; then
+  AC_MSG_WARN([MPIFC=$MPIFC is $mpifc_vendor but FC=$FC is $fc_vendor:
+               the compiler flags are those for $fc_vendor])
+fi
 
 REGESM_ROOT=${PWD}
 AC_SUBST(REGESM_ROOT)

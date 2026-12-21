@@ -360,4 +360,6 @@ If RegESM model is used with fewer components then the options given in the conf
 
 The configure script is smart enough to check some key files to find the correct ocean model component (ROMS, ROMS with sea-ice support or MITgcm) and compiles the required files suitable for selected model components. In addition, the configure script also checks the ROMS model installation directory to enable the sea-ice related part of the data exchange routines in the "driver" side. To that end, user does not need to set any other option when using sea-ice enabled ROMS version.
 
+The Fortran compiler is recognized from its own version message, so MPI wrappers, versioned names and full paths also get the right flags. **MPIFC** must be the same compiler as **FC**: the configure script warns if it is not. Flags given with **FCFLAGS** are added after them. The **--enable-debug** option compiles without optimization and with run time checks, and writes a log file for each processor.
+
 Also note that **$ESM\_SRC** is the main directory for RegESM installation.

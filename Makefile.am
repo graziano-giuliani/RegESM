@@ -19,6 +19,8 @@
 vpath %.o util:. 
 vpath %.o cop:.
 
+ACLOCAL_AMFLAGS = -I m4
+
 SUBDIRS = cop util
 
 UTILLIBPTH = util
