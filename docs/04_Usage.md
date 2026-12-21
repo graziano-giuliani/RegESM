@@ -79,7 +79,7 @@ wndu:eastward_10m_wind:2d:bilinear:cross:cross:m/s:m/s:1.0:0.0:F
 wndv:northward_10m_wind:2d:bilinear:cross:cross:m/s:m/s:1.0:0.0:F
 prec:total_precipitation:2d:bilinear:cross:cross:kg/m^2s:mm/day:86400.0:0.0:F
 tlev:air_temperature:3d:bilinear:cross:cross:K:C:1.0:-273.16:F
-qlev:air_specific_humidity:3d:bilinear:cross:cross:kg/kg:kg/kg:1.0:0.0:F
+qlev:air_relative_humidity:3d:bilinear:cross:cross:1:1:1.0:0.0:F
 ulev:air_wind_u:3d:bilinear:cross:cross:m/s:m/s:1.0:0.0:F
 vlev:air_wind_v:3d:bilinear:cross:cross:m/s:m/s:1.0:0.0:F
 wlev:air_wind_w:3d:bilinear:cross:cross:m/s:m/s:1.0:0.0:F
@@ -204,7 +204,7 @@ The detailed explanation of each configuration option can be found in following 
 | **14** | **RiverList** | It is basically required for coupling with **RTM** component. The detailed description of each column in the table is given as follows respectively in the following table. |
 | **15** | **CoProcessorScript** | It is used to define visualization pipeline defined by Python script, which is created by [ParaView](http://www.paraview.org) Co-processing plugin |
 | **16** | **CoProcessorTile** | It is used to define 2d computational decomposition parameter for **COP**. The number of processor defined in this section must be consistent with the number of processor assgined to **COP** component using **PETs** configuration option |
-| **17** | **AtmLevs** | It defines the height levels for vertical interpolation (from sigma to height) of 3d exchange fields coming from **ATM** component |
+| **17** | **AtmLevs** | It defines the height levels, in m above the sea level, for the vertical interpolation of 3d exchange fields coming from **ATM** component. With **RegCM** it works with all the dynamical cores (hydrostatic, non-hydrostatic and MOLOCH) and needs **icopcpl = 1** in the RegCM namelist. Below the lowest model level the value of that level is used |
 | **18** | **OcnLevs** | It defines the depth levels for vertical interpolation (from sigma to depth) of 3d exchange fields coming from **OCN** component. This option is not used currently and reserved for future use |
 
 | Column | Description |

@@ -2138,22 +2138,20 @@ module mod_esmf_atm
     end subroutine ATM_Get
 
     subroutine ATM_Put(gcomp, rc)
-      use mod_constants, only : regrav, d_100
-      use mod_hgt, only : htsig, nonhydrost
+      use mod_constants, only : regrav
       use mod_mppparam, only : ma
       use mod_update, only : exportFields, exportFields3d
       use mod_dynparam, only : ici1, ici2, jci1, jci2
       use mod_dynparam, only : ice1, ice2, jce1, jce2
-      use mod_dynparam, only : kz, ptop, idynamic
+      use mod_dynparam, only : kz
       use mod_atm_interface, only : mddom
-      use mod_runparams, only : sigma
 
       implicit none
 
       type(ESMF_GridComp) :: gcomp
       integer, intent(out) :: rc
 
-      integer :: i, j, k, m, n, nz
+      integer :: i, j, k, m, n
       real(8) :: dd
       integer :: iyear, iday, imonth, ihour, iminute, isec, iunit
       integer :: petCount, localPet, itemCount, localDECount
@@ -2230,6 +2228,17 @@ module mod_esmf_atm
                  exportFields%wndv(jci1:jci2,ici1:ici2))
       call uvrot(exportFields%taux(jci1:jci2,ici1:ici2),                &
                  exportFields%tauy(jci1:jci2,ici1:ici2))
+      if (models(Icopro)%modActive) then
+        if (.not. associated(exportFields3d%u)) then
+          write(*,'(a)') trim(cname)//': no 3d fields from RegCM, '//   &
+                'set icopcpl = 1 in its namelist'
+          call ESMF_Finalize(endflag=ESMF_END_ABORT)
+        end if
+        do k = 1, kz
+          call uvrot(exportFields3d%u(jci1:jci2,ici1:ici2,k),           &
+                     exportFields3d%v(jci1:jci2,ici1:ici2,k))
+        end do
+      end if
 
 !-----------------------------------------------------------------------
 !     Loop over export fields
@@ -2528,6 +2537,49 @@ module mod_esmf_atm
       ptr3d = MISSING_R8
 
 !-----------------------------------------------------------------------
+!     Interpolate from the model levels to the heights in AtmLevs
+!-----------------------------------------------------------------------
+
+      select case (trim(adjustl(itemNameList(i))))
+      case ('tlev')
+        call to_height(exportFields3d%t, ptr3d)
+      case ('qlev')
+        call to_height(exportFields3d%q, ptr3d)
+      case ('ulev')
+        call to_height(exportFields3d%u, ptr3d)
+      case ('vlev')
+        call to_height(exportFields3d%v, ptr3d)
+      case ('wlev')
+        call to_height(exportFields3d%w, ptr3d)
+      case ('cldfrc')
+        call to_height(exportFields3d%cldfrc, ptr3d)
+      case ('cldlwc')
+        call to_height(exportFields3d%cldlwc, ptr3d)
+      end select
+
+!-----------------------------------------------------------------------
+!     Fill domain boundaries with data
+!-----------------------------------------------------------------------
+
+      if (ma%has_bdytop) then ! right
+        ptr3d(ice2,:,:) = ptr3d(ice2-1,:,:)
+        ptr3d(ice2+1,:,:) = ptr3d(ice2-1,:,:)
+      end if
+
+      if (ma%has_bdybottom) then ! left
+        ptr3d(ice1,:,:) = ptr3d(ice1+1,:,:)
+      end if
+
+      if (ma%has_bdyright) then !top
+        ptr3d(:,jce2,:) = ptr3d(:,jce2-1,:)
+        ptr3d(:,jce2+1,:) = ptr3d(:,jce2-1,:)
+      end if
+
+      if (ma%has_bdyleft) then ! bottom
+        ptr3d(:,jce1,:) = ptr3d(:,jce1+1,:)
+      end if
+
+!-----------------------------------------------------------------------
 !           Nullify pointer to make sure that it does not point on a random
 !           part in the memory
 !-----------------------------------------------------------------------
@@ -2571,6 +2623,51 @@ module mod_esmf_atm
              I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I2.2,'_',I2.2)
 
     end subroutine ATM_Put
+
+    subroutine to_height(f, ptr)
+      use mod_constants, only : regrav
+      use mod_dynparam, only : ici1, ici2, jci1, jci2, kz
+      use mod_atm_interface, only : mddom, atms
+
+!-----------------------------------------------------------------------
+!     Linear interpolation of a field on the RegCM levels to the heights
+!     above the sea level of the ATM 3d grid (AtmLevs). atms%za is the
+!     height of the levels above the ground for all the dynamical cores,
+!     hydrostatic, non-hydrostatic and MOLOCH, and decreases with k.
+!     Below the lowest and above the highest level the field is constant
+!-----------------------------------------------------------------------
+
+      implicit none
+
+      real(8), pointer, contiguous, intent(in) :: f(:,:,:)
+      real(ESMF_KIND_R8), pointer, intent(in) :: ptr(:,:,:)
+
+      integer :: i, j, k, n
+      real(8) :: z, w
+
+      do n = 1, models(Iatmos)%nLevs
+        do j = jci1, jci2
+          do i = ici1, ici2
+            ! height above the ground
+            z = models(Iatmos)%levs(n) - mddom%ht(j,i)*regrav
+            if (z >= atms%za(j,i,1)) then
+              ptr(i,j,n) = f(j,i,1)
+            else if (z <= atms%za(j,i,kz)) then
+              ptr(i,j,n) = f(j,i,kz)
+            else
+              ! level k is above z, level k+1 is not
+              k = 1
+              do while (atms%za(j,i,k+1) > z)
+                k = k + 1
+              end do
+              w = (z-atms%za(j,i,k+1))/(atms%za(j,i,k)-atms%za(j,i,k+1))
+              ptr(i,j,n) = w*f(j,i,k) + (1.0d0-w)*f(j,i,k+1)
+            end if
+          end do
+        end do
+      end do
+
+    end subroutine to_height
 
     subroutine uvrot(u, v)
       use mod_constants, only : degrad , mathpi, raddeg, halfpi
