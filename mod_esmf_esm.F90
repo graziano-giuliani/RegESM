@@ -501,6 +501,7 @@ module mod_esmf_esm
 
 !-----------------------------------------------------------------------
 !     ATM-OCN-COP
+!     COP gets the fields at the beginning of each coupling time step
 !-----------------------------------------------------------------------
 
       else if (runid == 11002) then
@@ -536,11 +537,10 @@ module mod_esmf_esm
           " @*            ",    &
           "   ATM -> OCN  ",    &
           "   OCN -> ATM  ",    &
-          "   @*          ",    &
-          "     ATM       ",    &
-          "     OCN       ",    &
-          "   @           ",    &
           "   ATM -> COP  ",    &
+          "   OCN -> COP  ",    &
+          "   ATM         ",    &
+          "   OCN         ",    &
           "   COP         ",    &
           " @             " /), &
           rc=rc)
@@ -553,7 +553,7 @@ module mod_esmf_esm
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, &
             line=__LINE__, file=FILENAME)) return  ! bail out
 
-        call NUOPC_DriverSetRunSequence(gcomp, slot=2,                  &
+        call NUOPC_DriverSetRunSequence(gcomp, slot=1,                  &
                                         clock=internalClock, rc=rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
            line=__LINE__, file=FILENAME)) return
