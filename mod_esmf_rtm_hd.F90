@@ -421,7 +421,7 @@ module mod_esmf_rtm
                                             gridEdgeLWidth=(/0,0/),     &
                                             gridEdgeUWidth=(/0,0/),     &
                                             indexflag=ESMF_INDEX_GLOBAL,&
-                                            name="rtm_grid",            &
+                                            name="rtm_grid2d",          &
                                             rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return

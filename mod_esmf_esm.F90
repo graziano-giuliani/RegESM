@@ -558,6 +558,73 @@ module mod_esmf_esm
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
            line=__LINE__, file=FILENAME)) return
 
+!-----------------------------------------------------------------------
+!     ATM-OCN-RTM-COP
+!     As ATM-OCN-RTM. COP runs in the inner loop and gets the ATM and OCN
+!     fields at the beginning of each coupling time step, the RTM ones
+!     once in the driver time step
+!-----------------------------------------------------------------------
+
+      else if (runid == 12103) then
+
+        call ESMF_GridCompGet(gcomp, clock=internalClock, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+           line=__LINE__, file=FILENAME)) return
+
+        call ESMF_ClockGet(internalClock, timeStep=timeStep,            &
+                           startTime=startTime, stopTime=stopTime,      &
+                           rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+           line=__LINE__, file=FILENAME)) return
+
+        maxdiv = max(connectors(Iatmos,Iocean)%divDT,                   &
+                     connectors(Iocean,Iatmos)%divDT,                   &
+                     connectors(Iatmos,Icopro)%divDT,                   &
+                     connectors(Iocean,Icopro)%divDT)
+        cname = trim(models(Iatmos)%name)//"-TO-"//                     &
+                trim(models(Iocean)%name)//"-TO-"//                     &
+                trim(models(Icopro)%name)//'_clock'
+
+        internalClock = ESMF_ClockCreate(name=trim(cname),              &
+                                         timeStep=timeStep/maxdiv,      &
+                                         startTime=startTime,           &
+                                         stopTime=stopTime,             &
+                                         rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+           line=__LINE__, file=FILENAME)) return
+
+        ! set up free format run sequence
+        runSeqFF = NUOPC_FreeFormatCreate(stringList=(/ &
+          " @*            ",    &
+          "   RTM -> OCN  ",    &
+          "   RTM -> COP  ",    &
+          "   @*          ",    &
+          "     ATM -> OCN",    &
+          "     OCN -> ATM",    &
+          "     ATM -> COP",    &
+          "     OCN -> COP",    &
+          "     OCN       ",    &
+          "     ATM       ",    &
+          "     COP       ",    &
+          "   @           ",    &
+          "   ATM -> RTM  ",    &
+          "   RTM         ",    &
+          " @             " /), &
+          rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+           line=__LINE__, file=FILENAME)) return
+
+        ! ingest FreeFormat run sequence
+        call NUOPC_DriverIngestRunSequence(gcomp, runSeqFF, &
+               autoAddConnectors=.true., rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, &
+            line=__LINE__, file=FILENAME)) return  ! bail out
+
+        call NUOPC_DriverSetRunSequence(gcomp, slot=2,                  &
+                                        clock=internalClock, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+           line=__LINE__, file=FILENAME)) return
+
       end if
 
 !-----------------------------------------------------------------------

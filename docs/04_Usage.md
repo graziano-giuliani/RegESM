@@ -101,6 +101,17 @@ nflx:surface_heat_flux:2d:bilinear:cross:cross:W/m^2:Cm/s:cf2:0.0:T
 sst:sea_surface_temperature:2d:bilinear:cross:cross:C:K:1.0:273.16:F
 ```
 
+**ATM-OCN-RTM-COP:**
+
+The table has the **atm2ocn**, **ocn2atm**, **atm2rtm** and **rtm2ocn** sections of the run without **COP**, plus the **atm2cop** and **ocn2cop** ones as above and, to plot also the rivers:
+
+```
+1 rtm2cop F
+rdis:river_discharge:2d:neardtos:cross:cross:m^3:m^3:1.0:0.0:F
+```
+
+**COP** gets the fields on the grid of the source component, without interpolation, but a field sent also to another component must have in the **COP** section the same interpolation type as in the other one. The ATM-OCN, ATM-COP and OCN-COP time step dividers must be the same, the ones with RTM are 1: the river fields are updated once in each driver time step.
+
 **ATM-OCN-RTM-WAV:**
 
 ```

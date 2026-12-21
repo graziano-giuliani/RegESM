@@ -433,7 +433,7 @@ module mod_esmf_rtm
                                             gridEdgeUWidth=(/1,1/),     &
                                             gridAlign=(/-1,-1/),        &
                                             indexflag=ESMF_INDEX_GLOBAL,&
-                                            name="rtm_grid",            &
+                                            name="rtm_grid2d",          &
                                             rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return

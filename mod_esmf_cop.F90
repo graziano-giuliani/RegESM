@@ -14,7 +14,8 @@ module mod_esmf_cop
       NUOPC_SetServices          => SetServices,                    &
       NUOPC_Label_Advance        => label_Advance,                  &
       NUOPC_Label_DataInitialize => label_DataInitialize,           &
-      NUOPC_Label_SetClock       => label_SetClock
+      NUOPC_Label_SetClock       => label_SetClock,                 &
+      NUOPC_Label_CheckImport    => label_CheckImport
 
   use mod_types
   use mod_shared
@@ -123,6 +124,13 @@ module mod_esmf_cop
 
       call NUOPC_CompSpecialize(gcomp, specLabel=NUOPC_Label_SetClock,  &
                                 specRoutine=COP_SetClock, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call NUOPC_CompSpecialize(gcomp,                                  &
+                                specLabel=NUOPC_Label_CheckImport,      &
+                                specPhaseLabel="RunPhase1",             &
+                                specRoutine=COP_CheckImport, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
@@ -679,6 +687,76 @@ module mod_esmf_cop
                              line=__LINE__, file=FILENAME)) return
 
     end subroutine COP_SetClock
+
+    subroutine COP_CheckImport(gcomp, rc)
+      implicit none
+
+!-----------------------------------------------------------------------
+!     The import fields must be at the current time, but for the RTM ones:
+!     they are updated once in the driver time step, while COP may run
+!     more times
+!-----------------------------------------------------------------------
+
+      type(ESMF_GridComp) :: gcomp
+      integer, intent(out) :: rc
+
+      integer :: i, itemCount
+      logical :: atCorrectTime
+      character(ESMF_MAXSTR), allocatable :: itemNameList(:)
+
+      type(ESMF_Clock) :: driverClock
+      type(ESMF_Field) :: field
+      type(ESMF_State) :: importState
+      type(ESMF_Time) :: currTime
+
+      rc = ESMF_SUCCESS
+
+      call NUOPC_ModelGet(gcomp, driverClock=driverClock,               &
+                          importState=importState, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call ESMF_ClockGet(driverClock, currTime=currTime, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call ESMF_StateGet(importState, itemCount=itemCount, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      allocate(itemNameList(itemCount))
+      call ESMF_StateGet(importState, itemNameList=itemNameList, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      do i = 1, itemCount
+        if (models(Iriver)%modActive .and.                              &
+            allocated(models(Iriver)%exportField)) then
+          if (any(models(Iriver)%exportField(:)%short_name ==           &
+                  itemNameList(i))) cycle
+        end if
+
+        call ESMF_StateGet(importState, trim(itemNameList(i)),          &
+                           field, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+
+        atCorrectTime = NUOPC_IsAtTime(field, currTime, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+
+        if (.not. atCorrectTime) then
+          call ESMF_LogSetError(ESMF_RC_ARG_BAD,                        &
+                                msg="NUOPC INCOMPATIBILITY DETECTED: "//&
+                                "Import Fields not at correct time: "// &
+                                trim(itemNameList(i)),                  &
+                                line=__LINE__, file=FILENAME,           &
+                                rcToReturn=rc)
+          return
+        end if
+      end do
+
+    end subroutine COP_CheckImport
 
     subroutine COP_ModelAdvance(gcomp, rc)
       implicit none
@@ -1252,6 +1330,7 @@ module mod_esmf_cop
       end if
 
       call ntooned_2d(lb, ub, ptr2d(lb(1):ub(1),lb(2):ub(2)), var1d)
+      call convert_units(trim(itemNameList(i)), var1d)
 
 !-----------------------------------------------------------------------
 !     Add field to co-processor
@@ -1310,6 +1389,7 @@ module mod_esmf_cop
       end if
 
       call ntooned_3d(lb, ub, ptr3d(lb(1):ub(1),lb(2):ub(2),lb(3):ub(3)), var1d)
+      call convert_units(trim(itemNameList(i)), var1d)
 
 !-----------------------------------------------------------------------
 !     Add field to Catalyst
@@ -1330,7 +1410,6 @@ module mod_esmf_cop
 !-----------------------------------------------------------------------
 !     Deallocate temporary arrays to free the memory
 !-----------------------------------------------------------------------
-      call convert_units(trim(itemNameList(i)), var1d)
 
       if (allocated(var1d)) deallocate(var1d)
 
@@ -1389,7 +1468,6 @@ module mod_esmf_cop
       if (enablePerfCheck) then
         call ESMF_VMWtime(stime, rc=rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-      call convert_units(trim(itemNameList(i)), var1d)
                                line=__LINE__, file=__FILE__)) return
       end if
 
@@ -1424,6 +1502,30 @@ module mod_esmf_cop
              ' Time Step:',I6,' [',F15.2,']')
 
     end subroutine COP_ModelAdvance
+
+    subroutine convert_units(fname, var)
+      implicit none
+
+!-----------------------------------------------------------------------
+!     Apply scale factor and offset of the exchange field table. The
+!     missing values are left as they are
+!-----------------------------------------------------------------------
+
+      character(len=*), intent(in) :: fname
+      real(ESMF_KIND_R4), intent(inout) :: var(:)
+
+      integer :: id
+      real(ESMF_KIND_R8) :: sfac, addo
+
+      id = get_varid(models(Icopro)%importField, fname)
+      sfac = models(Icopro)%importField(id)%scale_factor
+      addo = models(Icopro)%importField(id)%add_offset
+
+      where (abs(var) < 0.1*MISSING_R4)
+        var = real(var*sfac+addo, ESMF_KIND_R4)
+      end where
+
+    end subroutine convert_units
 
     function check_grid(gname) result(flag)
       implicit none
@@ -1503,30 +1605,6 @@ module mod_esmf_cop
       integer, intent(in) :: petCount
       integer, intent(in) :: localPet
       integer, intent(in) :: dims(:)
-    subroutine convert_units(fname, var)
-      implicit none
-
-!-----------------------------------------------------------------------
-!     Apply scale factor and offset of the exchange field table. The
-!     missing values are left as they are
-!-----------------------------------------------------------------------
-
-      character(len=*), intent(in) :: fname
-      real(ESMF_KIND_R4), intent(inout) :: var(:)
-
-      integer :: id
-      real(ESMF_KIND_R8) :: sfac, addo
-
-      id = get_varid(models(Icopro)%importField, fname)
-      sfac = models(Icopro)%importField(id)%scale_factor
-      addo = models(Icopro)%importField(id)%add_offset
-
-      where (abs(var) < 0.1*MISSING_R4)
-        var = real(var*sfac+addo, ESMF_KIND_R4)
-      end where
-
-    end subroutine convert_units
-
       integer, intent(in) :: lb(:)
       integer, intent(in) :: ub(:)
       integer, intent(in) :: nPoints
