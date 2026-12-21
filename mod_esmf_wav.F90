@@ -614,7 +614,7 @@ module mod_esmf_wav
       if (p == 1) then
       models(Iwavee)%grid = ESMF_GridCreate(distgrid=distGrid2,         &
                                             indexflag=ESMF_INDEX_GLOBAL,&
-                                            name="wav_grid",            &
+                                            name="wav_grid2d",          &
                                             rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
