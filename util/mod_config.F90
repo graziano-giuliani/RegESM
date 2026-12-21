@@ -476,6 +476,12 @@ module mod_config
       if (localPet == 0 ) then
         write(*,'(a,i2)') 'RiverOpt is ',riverOpt
       end if
+      ! optional: used with the neardtos interpolation
+      call ESMF_ConfigGetAttribute(cf, riverMaxDist,                  &
+                                   label='RiverMaxDist:',             &
+                                   default=50.0d0, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+          line=__LINE__, file=FILENAME)) return
     end if
 
 !-----------------------------------------------------------------------
@@ -973,6 +979,8 @@ module mod_config
       field(n)%itype = Ibilin
     else if (trim(str(4)) == 'conserv') then
       field(n)%itype = Iconsv
+    else if (trim(str(4)) == 'conserv2') then
+      field(n)%itype = Icons2
     else if (trim(str(4)) == 'nearstod') then
       field(n)%itype = Instod
     else if (trim(str(4)) == 'neardtos') then

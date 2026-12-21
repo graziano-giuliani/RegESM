@@ -138,6 +138,14 @@ DividerForTStep::
 RiverOpt: 2
 #
 #-----------------------------------------------------------------------
+#     Largest distance (km) from a river outlet of RTM to the ocean
+#     point which takes its water, used with the 'neardtos' interpolation.
+#     Outlets farther than this are left out. Optional (default: 50)
+#-----------------------------------------------------------------------
+#
+RiverMaxDist: 50.0
+#
+#-----------------------------------------------------------------------
 #     List of rivers (activated for ATM-RTM-OCN coupling)
 #      
 #     Column  Description

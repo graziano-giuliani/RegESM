@@ -647,6 +647,7 @@ module mod_esmf_atm
       use mod_atm_interface, only : mddom
       use mod_dynparam, only : iy, jx, nproc, ide1, ide2, jde1, jde2,   &
                                ice1, ice2, jce1, jce2
+      use mod_dynparam, only : ici1, ici2, jci1, jci2
       implicit none
       type(ESMF_GridComp), intent(inout) :: gcomp
       integer :: localPet
@@ -883,11 +884,19 @@ module mod_esmf_atm
                       ma%has_bdytop, ma%has_bdyleft
         end if
 
+        ! RegCM gives data on the internal cross points only. Mask out the
+        ! boundary points, and the row and the column which the grid has
+        ! in excess of the cross points.
+        ptrM = NODATA_MASK
+        ptrA = ZERO_R8
         do i0 = ice1, ice2
           do j0 = jce1, jce2
             ptrX(i0,j0) = mddom%xlon(j0,i0)
             ptrY(i0,j0) = mddom%xlat(j0,i0)
-            ptrM(i0,j0) = int(mddom%mask(j0,i0))
+            if (i0 >= ici1 .and. i0 <= ici2 .and.                       &
+                j0 >= jci1 .and. j0 <= jci2) then
+              ptrM(i0,j0) = int(mddom%mask(j0,i0))
+            end if
             ptrA(i0,j0) = mddom%area(j0,i0)
           end do
         end do

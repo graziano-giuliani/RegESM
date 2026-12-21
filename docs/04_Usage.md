@@ -139,7 +139,7 @@ As it can be seen from examples, the files have a header section for each coupli
 * **wav2atm** - sending fields from WAV to ATM (surface roughness etc.)
 * **wav2cop** - sending fields from WAV to COP (all available fields)
 
-The next parameter in the header section enables (T) or disables (F) the support of extrapolation (two step interpolation: bilinear + nearest neighbour) for the unmapped grid points. In this case, activating the extrapolation support is suggested. In the future release of ESMF library, there is a plan to support extrapolation through the coastlines or unmapped grid points out-of-the-box.
+The next parameter in the header section enables (T) or disables (F) the support of extrapolation (two step interpolation: the type given in the table + nearest neighbour) for the unmapped grid points. In this case, activating the extrapolation support is suggested. In the future release of ESMF library, there is a plan to support extrapolation through the coastlines or unmapped grid points out-of-the-box.
 
 The detail information about the field definitions after the header section can be found in the following table.
 
@@ -148,14 +148,14 @@ The detail information about the field definitions after the header section can 
 | **1** | Short Name | The short name for exchange field. See the available exchange field names from following table. |
 | **2** | Standard Name | The standard name for exchange field |
 | **3** | Dimension of Variable | **2d** for two-dimensional and **3d** for three-dimensional fields |
-| **4** | Interpolation Type | The type of interpolation that is used to transfer data form source to destination grid. It can be defined as **bilinear**, **conserv**, **nearstod**, **neardtos** and **none**. When transferring data from RTM component to the ocean model the interpolation type must be selected as **nearstod**. The **bilinear** type interpolation type must be use to apply conservation correction to the field (bilinear + conservation)|
+| **4** | Interpolation Type | The type of interpolation that is used to transfer data form source to destination grid. It can be defined as **bilinear**, **conserv** (first order conservative), **conserv2** (second order conservative), **nearstod**, **neardtos** and **none**. For the heat and water fluxes between ATM and OCN use the conservative types: **conserv2** is smoother, **conserv** never goes outside the range of the source data and must be used for fields which cannot be negative (precipitation, shortwave radiation). Use **bilinear** for the other fields. With **MITgcm** and **CHyM** use **neardtos** for the RTM fields: each river outlet goes to the nearest sea point of the ocean model, outlets on the same point are summed, and the two grids do not need to match. Outlets more than **RiverMaxDist** km (namelist.rc, default 50) from the ocean model sea are left out. It cannot be used with extrapolation. With **nearstod** an outlet is lost if it is not the nearest one to exactly one isolated ocean point|
 | **5** | Source Grid Point | This field basically used to define the location of the source field in the computational grid definition (i.e. Arakawa types). It can be defined as **cross**, **dot**, **u** and **v**. |
 | **6** | Destination Grid Point | Same with previous but for destination grid |
 | **7** | Source Field Unit | It is just for information. The model does not use this field. The space character is not allowed! |
 | **8** | Destination Field Unit | Same with previous but for output field. |
 | **9** | Scale Factor | Used for the unit conversion of the exchange field. The source field is multiplied by this scale factor after interpolation. The user can define scale factor as a numerical value or can use following predefined values: **cf1** - rho0*cp (rho0 = 1025.0 kg/m^3 is water density, and cp = 3985.0 J/kg/K is heat capacity ), **cf2** - 1/cf1, **cf3** - 1/rho0. It is also possible to use negative symbol (-) along with the shortcuts such as **–cf1**. |
 | **10** | Add Offset | It is used for unit conversion of the exchange filed. The value is added to the source field after applying scale factor. The combination of the **scale factor** and **add offset** can be used to convert the units. |
-| **11** | Conservation| It can be **T** or **F**. If it is defined as **True** (**T**), then driver applies the difference of source and destination field integral to the destination field. It can be applied in field basis. In general, it can be activated for heat and mass fluxes. Also note that the custom conservation code is uses global conservation.|
+| **11** | Conservation| It can be **T** or **F**. If it is defined as **True** (**T**), then driver applies the difference of source and destination field integral to the destination field. It can be applied in field basis. In general, it can be activated for heat and mass fluxes. Also note that the custom conservation code is uses global conservation: the same value is added to all the grid points. With the conservative interpolation types it is not needed, use **F**.|
 
 |  | ATM | OCN | RTM | WAV | COP | 
 |:---:|:---:|:---:|:---:|:---:|:---:|

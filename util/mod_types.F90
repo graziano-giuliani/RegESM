@@ -47,6 +47,10 @@ module mod_types
 
     integer(ESMF_KIND_I4), parameter :: MAPPED_MASK = 99
     integer(ESMF_KIND_I4), parameter :: UNMAPPED_MASK = 98
+    ! river outlet too far from the ocean model sea points
+    integer(ESMF_KIND_I4), parameter :: FAROUT_MASK = 97
+    ! grid point without data in the model: never used
+    integer(ESMF_KIND_I4), parameter :: NODATA_MASK = 96
 
     integer, parameter :: MAX_MAPPED_GRID = 10000
 !Laura per il Nord Adriatico, default MAX_MAPPED_GRID=1000
@@ -204,12 +208,14 @@ module mod_types
 !   Interpolation type
 !-----------------------------------------------------------------------
 
-    character(len=4) :: INTPDES(0:4) = (/'NONE','BLIN','CONS','NS2D', 'ND2S'/)
+    character(len=4) :: INTPDES(0:5) = (/'NONE','BLIN','CONS','NS2D', &
+                                         'ND2S','CON2'/)
     integer, parameter :: Inone  = 0
     integer, parameter :: Ibilin = 1
     integer, parameter :: Iconsv = 2
     integer, parameter :: Instod = 3
     integer, parameter :: Indtos = 4
+    integer, parameter :: Icons2 = 5
 
 !-----------------------------------------------------------------------
 !   Running mode
@@ -245,6 +251,8 @@ module mod_types
     logical :: enablePerfCheck
     logical :: restarted
     integer :: riverOpt
+    ! largest distance (km) from a river outlet to its ocean grid cell
+    real(ESMF_KIND_R8) :: riverMaxDist = 50.0d0
 
     contains
 

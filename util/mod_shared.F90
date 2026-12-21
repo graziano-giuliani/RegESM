@@ -256,6 +256,7 @@ module mod_shared
       integer :: ibuffer(1)
       real(8) :: dbuffer(1)
       logical , dimension(Nx,Ny) :: is_river
+      logical :: allRivers
 
       rc = ESMF_SUCCESS
       numrivers = 0
@@ -268,8 +269,18 @@ module mod_shared
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
+      ! With neardtos each river outlet comes on one ocean point only: all
+      ! of them are good. With nearstod an outlet can be on more points or
+      ! on none, and only the isolated points are taken.
+      k = get_varid(models(Iocean)%importField, 'rmsk')
+      allRivers = models(Iocean)%importField(k)%itype == Indtos
+
       numcand = 0
-      if ( localPet == 0 ) then
+      if ( localPet == 0 .and. allRivers ) then
+        is_river = ptr > 0.0
+        numcand = count(is_river)
+        numrivers = numcand
+      else if ( localPet == 0 ) then
         is_river = .false.
         do j = 2, Ny-1
           do i = 2, Nx-1
@@ -319,8 +330,8 @@ module mod_shared
           k = minloc(models(Iocean)%mesh(:)%gtype, dim=1, &
                      mask=(models(Iocean)%mesh(:)%gtype == Icross))
           r = 0
-          do j=2,Ny-1
-            do i=2,Nx-1
+          do j=1,Ny
+            do i=1,Nx
               if ( is_river(i,j) ) then
                 r = r + 1
                 rivers(r)%isActive = 1

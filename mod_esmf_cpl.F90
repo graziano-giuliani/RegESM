@@ -79,6 +79,7 @@ module mod_esmf_cpl
       integer :: srcCount, dstCount, itemCount, srcTermProcessing
       integer :: srcMaskVal, dstMaskVal
       integer(ESMF_KIND_I4), allocatable, dimension(:,:) :: tlw, tuw
+      integer(ESMF_KIND_I4), allocatable :: notOutlet(:)
       character(ESMF_MAXSTR) :: ofile
       character(ESMF_MAXSTR) :: cname, fname, rname, msgString
       character(ESMF_MAXSTR), pointer :: cplList(:)
@@ -339,6 +340,15 @@ module mod_esmf_cpl
 
       if (enableExtp) then
 
+      ! Each source point goes to one destination point: nothing to fill
+      if (itSrc == Indtos) then
+        write(msgString,'(a)') trim(cname)//': the neardtos '//         &
+              'interpolation cannot be used with extrapolation'
+        write(*,'(a)') trim(msgString)
+        call ESMF_LogWrite(trim(msgString), ESMF_LOGMSG_ERROR)
+        call ESMF_Finalize(endflag=ESMF_END_ABORT)
+      end if
+
 !-----------------------------------------------------------------------
 !     Create routehandles for two step interpolation
 !-----------------------------------------------------------------------
@@ -347,7 +357,7 @@ module mod_esmf_cpl
 !-----------------------------------------------------------------------
 
       rname = trim(GRIDDES(grSrc))//'_'//trim(GRIDDES(grDst))//'_'//    &
-              trim(INTPDES(Ibilin))//'_'//trim(cname)//'_ext'
+              trim(INTPDES(itSrc))//'_'//trim(cname)//'_ext'
 
       call ESMF_StateGet(state, itemSearch='rh_'//trim(rname),          &
                          itemCount=itemCount, rc=rc)
@@ -364,17 +374,22 @@ module mod_esmf_cpl
 !-----------------------------------------------------------------------
 
       unmap = ESMF_UNMAPPEDACTION_IGNORE
-      regridMethod = ESMF_REGRIDMETHOD_BILINEAR
+      call UTIL_RegridMethod(itSrc, regridMethod, rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
 
       srcTermProcessing = 0
 
       call ESMF_FieldRegridStore(srcField=srcField,                     &
                                  dstField=dstField,                     &
-                                 srcMaskValues=(/srcMaskVal/),          &
-                                 dstMaskValues=(/dstMaskVal/),          &
+                                 srcMaskValues=(/srcMaskVal,            &
+                                                 NODATA_MASK/),         &
+                                 dstMaskValues=(/dstMaskVal,            &
+                                                 NODATA_MASK/),         &
                                  unmappedaction=unmap,                  &
                                  routeHandle=routeHandle,               &
                                  regridmethod=regridMethod,             &
+                                 normType=ESMF_NORMTYPE_FRACAREA,       &
                                  ignoreDegenerate=.true.,               &
                                  srcTermProcessing=srcTermProcessing,   &
                                  rc=rc)
@@ -401,11 +416,12 @@ module mod_esmf_cpl
       end if
 
 !-----------------------------------------------------------------------
-!     Check 2nd routehandle (i.e. rh_CROSS_DOT_NS2D_ATM-OCN)
+!     Check 2nd routehandle (i.e. rh_CROSS_DOT_BLIN_FILL_ATM-OCN). The
+!     cells to fill depend on the interpolation type
 !-----------------------------------------------------------------------
 
       rname = trim(GRIDDES(grSrc))//'_'//trim(GRIDDES(grDst))//'_'//    &
-              trim(INTPDES(Instod))//'_'//trim(cname)//'_ext'
+              trim(INTPDES(itSrc))//'_FILL_'//trim(cname)//'_ext'
 
       call ESMF_StateGet(state, itemSearch='rh_'//trim(rname),          &
                          itemCount=itemCount, rc=rc)
@@ -430,7 +446,7 @@ module mod_esmf_cpl
 !-----------------------------------------------------------------------
 
       call UTIL_FindUnmapped(srcField, dstField, srcMaskVal,            &
-                             dstMaskVal, iSrc, iDst, rc)
+                             dstMaskVal, iSrc, iDst, itSrc, rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
           line=__LINE__, file=FILENAME)) return
 
@@ -446,12 +462,15 @@ module mod_esmf_cpl
       call ESMF_FieldRegridStore(srcField=tmpField,                     &
                                  dstField=dstField,                     &
                                  srcMaskValues=(/ dstMaskVal,           &
+                                                  NODATA_MASK,          &
                                                   UNMAPPED_MASK /),     &
                                  dstMaskValues=(/ dstMaskVal,           &
+                                                  NODATA_MASK,          &
                                                   MAPPED_MASK /),       &
                                  unmappedaction=unmap,                  &
                                  routeHandle=routeHandle,               &
                                  regridmethod=regridMethod,             &
+                                 normType=ESMF_NORMTYPE_FRACAREA,       &
                                  srcTermProcessing=srcTermProcessing,   &
                                  ignoreDegenerate=.true.,               &
                                  rc=rc)
@@ -506,34 +525,47 @@ module mod_esmf_cpl
       if (.not. rh1Exist) then
       unmap = ESMF_UNMAPPEDACTION_IGNORE
 
-      if (itSrc == Ibilin) then
-        regridMethod = ESMF_REGRIDMETHOD_BILINEAR
-      else if (itSrc == Instod) then
-        regridMethod = ESMF_REGRIDMETHOD_NEAREST_STOD
-      else if (itSrc == Indtos) then
-        regridMethod = ESMF_REGRIDMETHOD_NEAREST_DTOS
-      else
-        write(msgString,'(a)') trim(cname)//': selected '//             &
-              'interpolation type is not supported! '//INTPDES(itSrc)
-        call ESMF_LogWrite(trim(msgString), ESMF_LOGMSG_ERROR)
-        call ESMF_Finalize(endflag=ESMF_END_ABORT)
-      end if
+      call UTIL_RegridMethod(itSrc, regridMethod, rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
 
       srcTermProcessing = 0
 
       if (iSrc == Iocean) then
       call ESMF_FieldRegridStore(srcField=srcField,                     &
                                  dstField=dstField,                     &
-                                 srcMaskValues=(/models(iSrc)%isLand/), &
+                                 srcMaskValues=(/models(iSrc)%isLand,   &
+                                                 NODATA_MASK/),         &
+                                 unmappedaction=unmap,                  &
+                                 routeHandle=routeHandle,               &
+                                 regridmethod=regridMethod,             &
+                                 normType=ESMF_NORMTYPE_FRACAREA,       &
+                                 srcTermProcessing=srcTermProcessing,   &
+                                 ignoreDegenerate=.true.,               &
+                                 rc=rc)
+#ifdef CHYM_SUPPORT
+      else if (iSrc == Iriver .and. itSrc == Indtos) then
+      ! Each river outlet goes to the nearest sea point of the ocean
+      ! model. No need for the two grids to match, and the outlets which
+      ! share an ocean point are summed.
+      call UTIL_CheckOutlets(vm, srcField, dstField,                    &
+                             models(iSrc)%isOcean, models(iDst)%isLand, &
+                             riverMaxDist, rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
+
+      call UTIL_NotOutlet(models(iSrc)%isOcean, notOutlet)
+      call ESMF_FieldRegridStore(srcField=srcField,                     &
+                                 dstField=dstField,                     &
+                                 srcMaskValues=notOutlet,               &
+                                 dstMaskValues=(/models(iDst)%isLand/), &
                                  unmappedaction=unmap,                  &
                                  routeHandle=routeHandle,               &
                                  regridmethod=regridMethod,             &
                                  srcTermProcessing=srcTermProcessing,   &
                                  ignoreDegenerate=.true.,               &
                                  rc=rc)
-#ifdef CHYM_SUPPORT
       else if (iSrc == Iriver) then
-                                 !srcMaskValues=(/models(iSrc)%isOcean/),&
       call ESMF_FieldRegridStore(srcField=srcField, &
                                  dstField=dstField, &
                                  unmappedaction=unmap, &
@@ -546,10 +578,12 @@ module mod_esmf_cpl
       else if (iSrc == Iatmos .and. iDst == Iocean ) then
       call ESMF_FieldRegridStore(srcField=srcField,                     &
                                  dstField=dstField,                     &
-                                 srcMaskValues=(/models(iSrc)%isLand/), &
+                                 srcMaskValues=(/models(iSrc)%isLand,   &
+                                                 NODATA_MASK/),         &
                                  unmappedaction=unmap,                  &
                                  routeHandle=routeHandle,               &
                                  regridmethod=regridMethod,             &
+                                 normType=ESMF_NORMTYPE_FRACAREA,       &
                                  srcTermProcessing=srcTermProcessing,   &
                                  ignoreDegenerate=.true.,               &
                                  rc=rc)
@@ -559,6 +593,7 @@ module mod_esmf_cpl
                                  unmappedaction=unmap,                  &
                                  routeHandle=routeHandle,               &
                                  regridmethod=regridMethod,             &
+                                 normType=ESMF_NORMTYPE_FRACAREA,       &
                                  srcTermProcessing=srcTermProcessing,   &
                                  ignoreDegenerate=.true.,               &
                                  rc=rc)
@@ -635,6 +670,7 @@ module mod_esmf_cpl
       type(ESMF_State) :: state
       type(ESMF_Grid) :: srcGrid, dstGrid
       type(ESMF_RouteHandle) :: routeHandle
+      type(ESMF_Region_Flag) :: zeroRegion
       type(ESMF_StaggerLoc) :: srcSLoc, dstSLoc
       type(ESMF_Field) :: srcField, dstField, tmpField
       type(ESMF_FieldBundle) :: dstFields, srcFields
@@ -846,7 +882,7 @@ module mod_esmf_cpl
 !-----------------------------------------------------------------------
 
       rname = trim(GRIDDES(grSrc))//'_'//trim(GRIDDES(grDst))//'_'//    &
-              'NS2D_'//trim(cname)//'_ext'
+              trim(INTPDES(itSrc))//'_FILL_'//trim(cname)//'_ext'
 
       call ESMF_StateGet(state, 'rh_'//trim(rname), routeHandle, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
@@ -946,8 +982,13 @@ module mod_esmf_cpl
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
           line=__LINE__, file=FILENAME)) return
 
+      ! With neardtos only the points nearest to a source point get data:
+      ! the others must be zero
+      zeroRegion = ESMF_REGION_SELECT
+      if (itSrc == Indtos) zeroRegion = ESMF_REGION_TOTAL
+
       call ESMF_FieldRegrid(srcField, dstField, routeHandle,            &
-                            zeroregion=ESMF_REGION_SELECT,              &
+                            zeroregion=zeroRegion,                      &
                             termorderflag=ESMF_TERMORDER_SRCSEQ,        &
                             rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
@@ -1156,7 +1197,7 @@ module mod_esmf_cpl
 !-----------------------------------------------------------------------
 
       rname = trim(GRIDDES(grSrc))//'_'//trim(GRIDDES(grDst))//'_'//    &
-              trim(INTPDES(Ibilin))//'_'//trim(cname)//'_ext'
+              trim(INTPDES(itSrc))//'_'//trim(cname)//'_ext'
 
       call ESMF_StateGet(state, itemSearch='rh_'//trim(rname),          &
                          itemCount=itemCount, rc=rc)
@@ -1182,11 +1223,12 @@ module mod_esmf_cpl
       end if
 
 !-----------------------------------------------------------------------
-!     Check 2nd routehandle (i.e. rh_CROSS_DOT_NS2D_ATM-OCN)
+!     Check 2nd routehandle (i.e. rh_CROSS_DOT_BLIN_FILL_ATM-OCN). The
+!     cells to fill depend on the interpolation type
 !-----------------------------------------------------------------------
 
       rname = trim(GRIDDES(grSrc))//'_'//trim(GRIDDES(grDst))//'_'//    &
-              trim(INTPDES(Instod))//'_'//trim(cname)//'_ext'
+              trim(INTPDES(itSrc))//'_FILL_'//trim(cname)//'_ext'
 
       call ESMF_StateGet(state, itemSearch='rh_'//trim(rname),          &
                          itemCount=itemCount, rc=rc)

@@ -877,6 +877,16 @@ module mod_esmf_ocn
             ptrY(iG,jG) = yG(m,n,1,1)
           end do
         end do
+        ! The ESMF grid has also the corners on the right and top edges of
+        ! the domain, needed by the conservative interpolation
+        if (ubound(ptrX,1) > Nx) then
+          ptrX(Nx+1,:) = 2.0d0*ptrX(Nx,:)-ptrX(Nx-1,:)
+          ptrY(Nx+1,:) = 2.0d0*ptrY(Nx,:)-ptrY(Nx-1,:)
+        end if
+        if (ubound(ptrX,2) > Ny) then
+          ptrX(:,Ny+1) = 2.0d0*ptrX(:,Ny)-ptrX(:,Ny-1)
+          ptrY(:,Ny+1) = 2.0d0*ptrY(:,Ny)-ptrY(:,Ny-1)
+        end if
       else if (models(Iocean)%mesh(p)%gtype == Icross) then
         do n = 1, sNy
           do m = 1, sNx

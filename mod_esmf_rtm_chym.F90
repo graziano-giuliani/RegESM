@@ -472,7 +472,9 @@ module mod_esmf_rtm
 
       ptrX = chym_lon
       ptrY = chym_lat
-      ptrM = chym_lsm
+      ! chym_lsm is the size of the river outlets, zero elsewhere
+      ptrM = merge(models(Iriver)%isOcean, models(Iriver)%isLand,       &
+                   chym_lsm > 0.0)
       ptrA = chym_area
 
 !-----------------------------------------------------------------------
