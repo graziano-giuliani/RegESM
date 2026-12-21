@@ -1,0 +1,17 @@
+9 atm2ocn T
+psfc:surface_air_pressure:2d:bilinear:cross:cross:Pa:Pa:1.0:0.0:F
+taux:eastward_10m_wind_stress:2d:bilinear:cross:cross:N/m2:N/m2:1.0:0.0:F
+tauy:northward_10m_wind_stress:2d:bilinear:cross:cross:N/m2:N/m2:1.0:0.0:F
+evap:evaporation:2d:conserv2:cross:cross:kg/m^2s:m/s:0.001:0.0:F
+prec:total_precipitation:2d:conserv:cross:cross:kg/m^2s:m/s:0.001:0.0:F
+lhfx:latent_heat_flux:2d:conserv2:cross:cross:W/m^2:W/m^2:-1.0:0.0:F
+shfx:sensible_heat_flux:2d:conserv2:cross:cross:W/m^2:W/m^2:-1.0:0.0:F
+swrd:shortwave_radiation:2d:conserv:cross:cross:W/m^2:W/m^2:-1.0:0.0:F
+lwrd:longwave_radiation:2d:conserv2:cross:cross:W/m^2:W/m^2:1.0:0.0:F
+1 ocn2atm T
+sst:sea_surface_temperature:2d:bilinear:cross:cross:C:K:1.0:273.16:F
+1 atm2rtm T
+rnof:total_runoff:2d:conserv:cross:cross:mm/s:m/s:0.001:0.0:F
+2 rtm2ocn F
+rmsk:river_mask:2d:neardtos:cross:cross:1:1:1.0:0.0:F
+rdis:river_discharge:2d:neardtos:cross:cross:m^3:m^3:1.0:0.0:F

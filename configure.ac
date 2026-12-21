@@ -345,5 +345,6 @@ AC_PREFIX_DEFAULT(${PWD})
 AC_CONFIG_HEADERS([config.h])
 AC_CONFIG_FILES([Makefile \
                  cop/Makefile \
-                 util/Makefile])
+                 util/Makefile \
+                 test/Makefile])
 AC_OUTPUT

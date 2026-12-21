@@ -21,7 +21,7 @@ vpath %.o cop:.
 
 ACLOCAL_AMFLAGS = -I m4
 
-SUBDIRS = cop util
+SUBDIRS = cop util . test
 
 UTILLIBPTH = util
 LIBS = -L$(UTILLIBPTH) -lesmutil

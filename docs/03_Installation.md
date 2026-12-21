@@ -363,3 +363,13 @@ The configure script is smart enough to check some key files to find the correct
 The Fortran compiler is recognized from its own version message, so MPI wrappers, versioned names and full paths also get the right flags. **MPIFC** must be the same compiler as **FC**: the configure script warns if it is not. Flags given with **FCFLAGS** are added after them. The **--enable-debug** option compiles without optimization and with run time checks, and writes a log file for each processor.
 
 Also note that **$ESM\_SRC** is the main directory for RegESM installation.
+
+### 3.3.1 Test of the installation
+
+The data exchange among ATM, OCN and RTM can be tested with:
+
+```
+make check
+```
+
+The test runs the driver with small stand-ins for RegCM, MITgcm and CHyM, which send analytic fields and control what they receive (value, unit, sign, time, land-sea mask, halo region, rotation of the wind stress and river discharge). It needs the ESMF library, but neither input data nor the model components: it can also be used after a **configure** without any **--with-** option. If the MPI programs are not launched with **mpirun**, use for example **make check MPIRUN="srun --mpi=pmix"**. See [test/README.md](../test/README.md) for the list of the controls and of what is not tested.
