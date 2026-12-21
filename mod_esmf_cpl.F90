@@ -134,23 +134,23 @@ module mod_esmf_cpl
 !     Exchange land-sea mask information
 !-----------------------------------------------------------------------
 
-      call UTIL_VMGlobalBroadcast(models(iSrc)%isLand,                  &
-                                  models(iSrc)%petList(1), rc)
+      call UTIL_VMBroadcast(vm, models(iSrc)%isLand,                    &
+                            models(iSrc)%petList(1), rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
-      call UTIL_VMGlobalBroadcast(models(iDst)%isLand,                  &
-                                  models(iDst)%petList(1), rc)
+      call UTIL_VMBroadcast(vm, models(iDst)%isLand,                    &
+                            models(iDst)%petList(1), rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
-      call UTIL_VMGlobalBroadcast(models(iSrc)%isOcean,                 &
-                                  models(iSrc)%petList(1), rc)
+      call UTIL_VMBroadcast(vm, models(iSrc)%isOcean,                   &
+                            models(iSrc)%petList(1), rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
-      call UTIL_VMGlobalBroadcast(models(iDst)%isOcean,                 &
-                                  models(iDst)%petList(1), rc)
+      call UTIL_VMBroadcast(vm, models(iDst)%isOcean,                   &
+                            models(iDst)%petList(1), rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 

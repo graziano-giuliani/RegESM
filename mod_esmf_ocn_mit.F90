@@ -1601,6 +1601,72 @@ module mod_esmf_ocn
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
+#ifdef CHYM_SUPPORT
+!-----------------------------------------------------------------------
+!     First time in: locate the rivers from the river mask and map them
+!     to the ocean grid. This must come before the loop on the fields:
+!     ESMF gives the names in alphabetical order, rdis before rmsk.
+!-----------------------------------------------------------------------
+
+      if (firstT .and. models(Iriver)%modActive) then
+        if (riverOpt == 1) then
+          call ESMF_LogSetError(ESMF_FAILURE, rcToReturn=rc,            &
+               msg='riverOpt == 1 is not supported by MITgcm')
+          return
+        end if
+
+        call ESMF_StateGet(importState, 'rmsk', field, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+        do j = 0, localDECount-1
+          call ESMF_FieldGet(field, localDE=j, farrayPtr=ptr, rc=rc)
+          if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
+                                 line=__LINE__, file=FILENAME)) return
+          where (isnan(ptr)) ptr = MISSING_R8
+          nullify(ptr)
+        end do
+        if (localPet .eq. 0) then
+          allocate (farrayDst(Nx,Ny))
+        else
+          allocate (farrayDst(1,1))
+        end if
+        call ESMF_FieldGather(field, farrayDst, rootPet=0, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+        call init_rivers(vm, farrayDst, Nx, Ny, rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
+                               line=__LINE__, file=FILENAME)) return
+        call map_rivers(vm, rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
+                               line=__LINE__, file=FILENAME)) return
+        nr = size(rivers, dim=1)
+        allocate(rdisall(nr), rdisloc(nr))
+        do ii = 1, nr
+          if (rivers(ii)%isActive > 0) then
+            rivers(ii)%rootPet = findPet(vm, rivers(ii)%iindex, &
+                                         rivers(ii)%jindex, rc)
+            if ( localPet == 0 ) then
+              write(*,20) ii, rivers(ii)%mapSize,           &
+                      rivers(ii)%eRadius,                   &
+                      rivers(ii)%lon, rivers(ii)%lat,       &
+                      rivers(ii)%iindex, rivers(ii)%jindex, &
+                      rivers(ii)%rootPet, 'ACTIVE'
+            end if
+          end if
+        end do
+        if (localPet == 0) then
+          write(*,'(A,I6,A,F8.1,A,F8.1,A)') ' RIVERS - ',           &
+            count(rivers(:)%isActive > 0), ' active, radius ',      &
+            minval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
+            ' - ',                                                  &
+            maxval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
+            ' km'
+        end if
+        deallocate(farrayDst)
+        firstT = .false.
+      end if
+#endif
+
 !-----------------------------------------------------------------------
 !     Loop over excahange fields
 !-----------------------------------------------------------------------
@@ -1660,59 +1726,6 @@ module mod_esmf_ocn
       jmax = Ny+1
 
       where (isnan(ptr)) ptr = MISSING_R8
-
-#ifdef CHYM_SUPPORT
-      if ( firstT ) then
-        if (riverOpt == 1) then
-          call ESMF_LogSetError(ESMF_FAILURE, rcToReturn=rc,        &
-               msg='riverOpt == 1 is not supported by MITgcm')
-          return
-        end if
-
-        select case (trim(adjustl(itemNameList(i))))
-        case ('rmsk')
-          if (localPet .eq. 0) then
-            allocate (farrayDst(Nx,Ny))
-          else
-            allocate (farrayDst(1,1))
-          end if
-          call ESMF_FieldGather(field, farrayDst, rootPet=0, rc=rc)
-          if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU, &
-                                 line=__LINE__, file=FILENAME)) return
-          call init_rivers(vm, farrayDst, Nx, Ny, rc)
-          if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
-                                 line=__LINE__, file=FILENAME)) return
-          call map_rivers(vm, rc)
-          if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
-                                 line=__LINE__, file=FILENAME)) return
-          nr = size(rivers, dim=1)
-          allocate(rdisall(nr), rdisloc(nr))
-          do ii = 1, nr
-            if (rivers(ii)%isActive > 0) then
-              rivers(ii)%rootPet = findPet(vm, rivers(ii)%iindex, &
-                                           rivers(ii)%jindex, rc)
-              if ( localPet == 0 ) then
-                write(*,20) ii, rivers(ii)%mapSize,           &
-                        rivers(ii)%eRadius,                   &
-                        rivers(ii)%lon, rivers(ii)%lat,       &
-                        rivers(ii)%iindex, rivers(ii)%jindex, &
-                        rivers(ii)%rootPet, 'ACTIVE'
-              end if
-            end if
-          end do
-          if (localPet == 0) then
-            write(*,'(A,I6,A,F8.1,A,F8.1,A)') ' RIVERS - ',           &
-              count(rivers(:)%isActive > 0), ' active, radius ',      &
-              minval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
-              ' - ',                                                  &
-              maxval(rivers(:)%eRadius, mask=rivers(:)%isActive > 0), &
-              ' km'
-          end if
-          deallocate(farrayDst)
-          firstT = .false.
-        end select
-      end if
-#endif
 
       !is_ok = 1
       !if ( all(ptr(:,:) > TOL_R8) ) then

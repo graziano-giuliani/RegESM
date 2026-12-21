@@ -16,7 +16,7 @@
 #     along with ITU RegESM.  If not, see <http://www.gnu.org/licenses/>.
 #
 #-----------------------------------------------------------------------
-include $(ESMF_LIB)/esmf.mk
+include $(ESMF_MK)
 
 if DO_COMPILE_PARAVIEW
 noinst_LIBRARIES = libcop.a

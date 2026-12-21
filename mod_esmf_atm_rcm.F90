@@ -2215,8 +2215,12 @@ module mod_esmf_atm
 !     Rotate wind on a rectangular north-south east-west oriented grid
 !-----------------------------------------------------------------------
 
-      call uvrot(exportFields%wndu, exportFields%wndv)
-      call uvrot(exportFields%taux, exportFields%tauy)
+      ! The export arrays are on the cross points jce1:jce2,ice1:ice2, but
+      ! uvrot works on the internal points: pass only that section.
+      call uvrot(exportFields%wndu(jci1:jci2,ici1:ici2),                &
+                 exportFields%wndv(jci1:jci2,ici1:ici2))
+      call uvrot(exportFields%taux(jci1:jci2,ici1:ici2),                &
+                 exportFields%tauy(jci1:jci2,ici1:ici2))
 
 !-----------------------------------------------------------------------
 !     Loop over export fields
@@ -2578,8 +2582,10 @@ module mod_esmf_atm
       real(8) :: zarg1, zarg2, znorm, zphi, zrla, zrlap
       real(8) :: dlam , phi, lam, delta
 
-      ! ROTMER, Rotated Mercator: NORMER, Normal  Mercator
-      if (iproj == 'ROTMER' .or. iproj == 'NORMER') then
+      ! Same angles as wind_antirotate in RegCM mod_projections. The grid
+      ! axes of NORMER and of the regular lat-lon grid are already along
+      ! east and north: no rotation.
+      if (iproj == 'ROTMER') then
         if (plat > 0.0d0) then
           pollam = plon+180.0d0
           polphi = 90.0d0-plat
@@ -2630,7 +2636,8 @@ module mod_esmf_atm
             v(j,i) = vs
           end do
         end do
-      else ! LAMCON, Lambert conformal
+      else if (iproj == 'LAMCON' .or. iproj == 'POLSTR') then
+        ! Lambert conformal; polar stereographic has xcone equal to 1
         do i = ici1, ici2
           do j = jci1, jci2
             if ((clon >= 0.0d0 .and. mddom%xlon(j,i) >= 0.0d0) .or.     &

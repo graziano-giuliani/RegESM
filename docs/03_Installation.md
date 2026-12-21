@@ -191,11 +191,9 @@ make >&make.log
 make install
 ```
 
-After installation of the ESMF library, user can create a new environment variables like **ESMF_INC**, **ESMF_LIB** and **ESMFMKFILE** to help RegESM configure script to find the location of the required files for the ESMF library.
+After installation of the ESMF library, the **ESMFMKFILE** environment variable tells the RegESM configure script where the ESMF library is. The directory of the esmf.mk file can also be given with the `--with-esmf` option or, as in the past, with the **ESMF_LIB** variable.
 
 ```
-export ESMF_INC=$ESMF_INSTALL_PREFIX/include
-export ESMF_LIB=$ESMF_INSTALL_PREFIX/lib/libO/Linux.intel.64.intelmpi.default
 export ESMFMKFILE=$ESMF_INSTALL_PREFIX/lib/libO/Linux.intel.64.intelmpi.default/esmf.mk
 
 ```

@@ -35,17 +35,26 @@ AC_PROG_AWK
 
 AC_LANG([Fortran])
 
-# check ESMF
+# check ESMF: directory of the esmf.mk file
 AC_ARG_WITH([esmf],
-  AC_HELP_STRING([--with-esmf],
-            [Path to ESMF installation (default: ESMF_LIB environment)]),
-  [ESMF_PREFIX="$withval"], [ESMF_PREFIX="${ESMF_LIB}"]
+  AS_HELP_STRING([--with-esmf],
+            [Directory with the esmf.mk file of the ESMF installation
+             (default: from ESMFMKFILE, or ESMF_LIB environment)]),
+  [ESMF_PREFIX="$withval"],
+  [AS_IF([test -n "$ESMFMKFILE"], [ESMF_PREFIX="`dirname $ESMFMKFILE`"],
+         [ESMF_PREFIX="${ESMF_LIB}"])]
 )
-AM_CONDITIONAL(DO_COMPILE_LIBESMF, [test -d "$ESMF_PREFIX"])
+AS_IF([test ! -f "$ESMF_PREFIX/esmf.mk"],
+  [AC_MSG_ERROR([esmf.mk not found: set ESMFMKFILE or use --with-esmf])])
+ESMF_MK="$ESMF_PREFIX/esmf.mk"
+AC_SUBST(ESMF_MK)
+ESMF_VER="`$SED -n 's/^ESMF_VERSION_STRING=//p' $ESMF_MK`"
+AC_MSG_NOTICE([compiling with ESMF $ESMF_VER from $ESMF_MK])
+AM_CONDITIONAL(DO_COMPILE_LIBESMF, [test -f "$ESMF_MK"])
 
 # check ATM
 AC_ARG_WITH([atm],
-  AC_HELP_STRING([--with-atm],
+  AS_HELP_STRING([--with-atm],
             [Path to ATM model installation (default: none)]),
   [ATM_PREFIX="$withval"], [ATM_PREFIX="none"]
 )
@@ -85,7 +94,7 @@ AM_CONDITIONAL(DO_COMPILE_WRF, [test x"$NO_WRF_SUPPORT" = x0])
 
 # check OCN
 AC_ARG_WITH([ocn],
-  AC_HELP_STRING([--with-ocn],
+  AS_HELP_STRING([--with-ocn],
             [Path to OCN model installation (default: none)]),
   [OCN_PREFIX="$withval"], [OCN_PREFIX="none"]
 )
@@ -132,7 +141,7 @@ AM_CONDITIONAL(DO_COMPILE_ROMS, [test x"$NO_ROMS_SUPPORT" = x0])
 
 # check RTM
 AC_ARG_WITH([rtm],
-  AC_HELP_STRING([--with-rtm],
+  AS_HELP_STRING([--with-rtm],
             [Path to RTM model installation (default: none)]),
   [RTM_PREFIX="$withval"], [RTM_PREFIX="none"]
 )
@@ -169,7 +178,7 @@ AM_CONDITIONAL(DO_COMPILE_CHYM, [test x"$CHYM_SUPPORT" = x1])
 
 # check WAV
 AC_ARG_WITH([wav],
-  AC_HELP_STRING([--with-wav],
+  AS_HELP_STRING([--with-wav],
             [Path to WAV model installation (default: none)]),
   [WAV_PREFIX="$withval"], [WAV_PREFIX="none"]
 )
@@ -191,7 +200,7 @@ fi
 
 # check PARAVIEW
 AC_ARG_WITH([paraview],
-  AC_HELP_STRING([--with-paraview],
+  AS_HELP_STRING([--with-paraview],
             [Path to ParaView installation (default: none)]),
   [PVDIR="$withval"], [PVDIR="none"]
 )
@@ -213,7 +222,7 @@ fi
 # check DEBUG
 DEBUG="0"
 AC_ARG_ENABLE(debug,
-  AC_HELP_STRING([--enable-debug],
+  AS_HELP_STRING([--enable-debug],
                  [Enable debugging flags and per processor log file]),
   [DEBUG="1"]
 )
@@ -319,15 +328,10 @@ fi
 # add ESMF directories
 AC_SUBST(ESMFINCPTH)
 AC_SUBST(ESMFLIBPTH)
-if test -z "$ESMF_LIB"; then
-   AC_MSG_WARN([ESMF library is required to compile RegESM!])
-else
-  tmp_inc="`cat $ESMF_LIB/esmf.mk | grep ESMF_F90COMPILEPATHS | awk -F= '{print $2}'`"
-  tmp_lib="`cat $ESMF_LIB/esmf.mk | grep ESMF_F90LINKPATHS | awk -F= '{print $2}'`"
-  tmp_lib="$tmp_lib `cat $ESMF_LIB/esmf.mk | grep ESMF_F90ESMFLINKLIBS | awk -F= '{print $2}'`"
-  ESMFINCPTH="$tmp_inc"
-  ESMFLIBPTH="$tmp_lib"
-fi
+ESMFINCPTH="`$SED -n 's/^ESMF_F90COMPILEPATHS=//p' $ESMF_MK`"
+ESMFLIBPTH="`$SED -n 's/^ESMF_F90LINKPATHS=//p' $ESMF_MK`"
+ESMFLIBPTH="$ESMFLIBPTH `$SED -n 's/^ESMF_F90ESMFLINKRPATHS=//p' $ESMF_MK`"
+ESMFLIBPTH="$ESMFLIBPTH `$SED -n 's/^ESMF_F90ESMFLINKLIBS=//p' $ESMF_MK`"
 
 CPPFLAGS="$AM_CPPFLAGS"
 AC_SUBST(CPPFLAGS)

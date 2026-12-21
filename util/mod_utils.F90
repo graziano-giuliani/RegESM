@@ -17,9 +17,9 @@ module mod_utils
 
   implicit none
 
-  interface UTIL_VMGlobalBroadcast
-    module procedure UTIL_VMGlobalBroadcastI4
-  end interface UTIL_VMGlobalBroadcast
+  interface UTIL_VMBroadcast
+    module procedure UTIL_VMBroadcastI4
+  end interface UTIL_VMBroadcast
 
   contains
 
@@ -702,37 +702,43 @@ module mod_utils
 
     end subroutine UTIL_AdjustField
 
-    subroutine UTIL_VMGlobalBroadcastI4(var, rootPet, rc)
+    subroutine UTIL_VMBroadcastI4(vm, var, rootPet, rc)
       implicit none
 
+      type(ESMF_VM), intent(in) :: vm
       integer, intent(inout) :: var
       integer, intent(in) :: rootPet
       integer, intent(inout) :: rc
 
-      type(ESMF_VM) :: vm
-      integer :: var_local(1)
+      type(ESMF_VM) :: gvm
+      integer :: localPet
+      integer :: snd(1), rcv(1)
 
 !-----------------------------------------------------------------------
-!     Get global VM
+!     The value goes from the PET rootPet of the global VM to all the
+!     PETs of the VM of the calling component. When the components run
+!     on their own PETs (concurrent), a connector has only the PETs of
+!     the two components: a broadcast on the global VM would wait for
+!     PETs which never call it.
 !-----------------------------------------------------------------------
 
-      call ESMF_VMGetGlobal(vm, rc=rc)
+      call ESMF_VMGetGlobal(gvm, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
           line=__LINE__, file=FILENAME)) return
 
-!-----------------------------------------------------------------------
-!     Broadcast data
-!-----------------------------------------------------------------------
-
-      var_local(1) = var
-
-      call ESMF_VMBroadcast(vm, bcstData=var_local, count=1,            &
-                            rootPet=rootPet, rc=rc)
+      call ESMF_VMGet(gvm, localPet=localPet, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
           line=__LINE__, file=FILENAME)) return
 
-      var = var_local(1)
+      snd(1) = -huge(snd)
+      if (localPet == rootPet) snd(1) = var
 
-    end subroutine UTIL_VMGlobalBroadcastI4
+      call ESMF_VMAllReduce(vm, snd, rcv, 1, ESMF_REDUCE_MAX, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
+
+      var = rcv(1)
+
+    end subroutine UTIL_VMBroadcastI4
 
 end module mod_utils

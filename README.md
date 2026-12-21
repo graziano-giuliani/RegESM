@@ -25,7 +25,7 @@ Prerequisites
 =============
 
 * RegESM itself (as a driver)
-* Earth System Modeling Framework (ESMF) Library: version [8.8.0](https://github.com/esmf-org/esmf)
+* Earth System Modeling Framework (ESMF) Library: version [9.0.0](https://github.com/esmf-org/esmf/releases/tag/v9.0.0). The configure script finds it from the `ESMFMKFILE` environment variable
 * Model Components (eventually patched and installed with coupling support - see documentation for more information)
 
 Documentation
