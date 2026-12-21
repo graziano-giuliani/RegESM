@@ -323,6 +323,7 @@ module mod_esmf_rtm
       use mod_chym_param, only : nlc,nbc
       use mod_chym_param, only : chym_lat, chym_lon
       use mod_chym_param, only : chym_lsm, chym_area
+      use mod_chym_param, only : corner_lat, corner_lon
       implicit none
 
       type(ESMF_GridComp), intent(inout) :: gcomp
@@ -334,6 +335,7 @@ module mod_esmf_rtm
       type(ESMF_StaggerLoc) :: staggerLoc
       integer, pointer :: ptrM(:,:)
       real(ESMF_KIND_R8), pointer :: ptrX(:,:), ptrY(:,:), ptrA(:,:)
+      real(ESMF_KIND_R8), pointer :: ptrCX(:,:), ptrCY(:,:)
       character (len=40) :: name
 
       rc = ESMF_SUCCESS
@@ -373,7 +375,8 @@ module mod_esmf_rtm
 
       models(Iriver)%grid = ESMF_GridCreate(distgrid=distGrid,          &
                                             gridEdgeLWidth=(/0,0/),     &
-                                            gridEdgeUWidth=(/0,0/),     &
+                                            gridEdgeUWidth=(/1,1/),     &
+                                            gridAlign=(/-1,-1/),        &
                                             indexflag=ESMF_INDEX_GLOBAL,&
                                             name="rtm_grid",            &
                                             rc=rc)
@@ -386,6 +389,13 @@ module mod_esmf_rtm
 
       call ESMF_GridAddCoord(models(Iriver)%grid,                       &
                              staggerLoc=staggerLoc, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+!     Cell corners, needed by the conservative interpolation
+
+      call ESMF_GridAddCoord(models(Iriver)%grid,                       &
+                             staggerLoc=ESMF_STAGGERLOC_CORNER, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
@@ -475,7 +485,34 @@ module mod_esmf_rtm
       ! chym_lsm is the size of the river outlets, zero elsewhere
       ptrM = merge(models(Iriver)%isOcean, models(Iriver)%isLand,       &
                    chym_lsm > 0.0)
-      ptrA = chym_area
+      ! From km^2 to m^2 as in the other models: ESMF uses the ratio of
+      ! the areas in the conservative interpolation
+      ptrA = chym_area*1.0d6
+
+!-----------------------------------------------------------------------
+!     Fill the cell corners. In the static file the corners of a cell are
+!     (i-,j-), (i+,j-), (i+,j+), (i-,j+), shared with the cells around
+!-----------------------------------------------------------------------
+
+      call ESMF_GridGetCoord(models(Iriver)%grid,                       &
+                             staggerLoc=ESMF_STAGGERLOC_CORNER,         &
+                             coordDim=1,                                &
+                             farrayPtr=ptrCX,                           &
+                             rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call ESMF_GridGetCoord(models(Iriver)%grid,                       &
+                             staggerLoc=ESMF_STAGGERLOC_CORNER,         &
+                             coordDim=2,                                &
+                             farrayPtr=ptrCY,                           &
+                             rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call fill_corners(corner_lon, ptrCX)
+      call fill_corners(corner_lat, ptrCY)
+      nullify(ptrCX, ptrCY)
 
 !-----------------------------------------------------------------------
 !     Nullify pointer to make sure that it does not point on a random
@@ -524,6 +561,20 @@ module mod_esmf_rtm
 
  30   format(" PET(",I3.3,") - DE(",I2.2,") - ", A20, " : ", 4I8)
     end subroutine RTM_SetGridArrays
+
+    subroutine fill_corners(corner, ptr)
+      use mod_chym_param, only : nlc, nbc
+      implicit none
+
+      real, intent(in) :: corner(:,:,:)
+      real(ESMF_KIND_R8), pointer, intent(in) :: ptr(:,:)
+
+      ptr(1:nlc,1:nbc) = corner(1,:,:)
+      ptr(nlc+1,1:nbc) = corner(2,nlc,:)
+      ptr(1:nlc,nbc+1) = corner(4,:,nbc)
+      ptr(nlc+1,nbc+1) = corner(3,nlc,nbc)
+
+    end subroutine fill_corners
 
     subroutine RTM_SetStates(gcomp, rc)
       implicit none
