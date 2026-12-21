@@ -2113,7 +2113,8 @@ module mod_esmf_atm
       if (debugLevel == 3) then
         write(ofile,80) 'atm_import', trim(itemNameList(i)),            &
                         iyear, imonth, iday, ihour, localPet
-        call ESMF_FieldWrite(field, trim(ofile)//'.nc', rc=rc)
+        call ESMF_FieldWrite(field, trim(ofile)//'.nc',                 &
+                             overwrite=.true., rc=rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
                                line=__LINE__, file=FILENAME)) return
       end if

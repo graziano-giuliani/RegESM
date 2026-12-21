@@ -1031,21 +1031,19 @@ module mod_esmf_cpl
 !     Debug: print out import/export fields time stamp info
 !-----------------------------------------------------------------------
 
+      if (debugLevel > 0) then
+        call get_timestamp(vm, srcField, models(iSrc)%petList,          &
+                           srcValueList, rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+            line=__LINE__, file=FILENAME)) return
+
+        call get_timestamp(vm, dstField, models(iDst)%petList,          &
+                           dstValueList, rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+            line=__LINE__, file=FILENAME)) return
+      end if
+
       if ((debugLevel > 0) .and. (localPet == 0)) then
-        call ESMF_AttributeGet(srcField, name="TimeStamp",              &
-                               valueList=srcValueList,                  &
-                               convention="NUOPC", purpose="Instance",  &
-                               rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-            line=__LINE__, file=FILENAME)) return
-
-        call ESMF_AttributeGet(dstField, name="TimeStamp",              &
-                               valueList=dstValueList,                  &
-                               convention="NUOPC", purpose="Instance",  &
-                               rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-            line=__LINE__, file=FILENAME)) return
-
         write(*,50) trim(cname),                                        &
                     trim(models(iSrc)%exportField(idSrc)%short_name),   &
                     srcValueList(1), srcValueList(2), srcValueList(3),  &
@@ -1289,5 +1287,53 @@ module mod_esmf_cpl
       end do
 
     end subroutine CPL_ReleaseRH
+
+    subroutine get_timestamp(vm, field, petList, tlist, rc)
+      implicit none
+
+      type(ESMF_VM), intent(in) :: vm
+      type(ESMF_Field), intent(in) :: field
+      integer, intent(in) :: petList(:)
+      integer, intent(out) :: tlist(9)
+      integer, intent(out) :: rc
+
+      logical :: isValid
+      integer :: globalPet, tlocal(9)
+      type(ESMF_Time) :: time
+      type(ESMF_VM) :: gvm
+
+!-----------------------------------------------------------------------
+!     Time stamp of the field: zero if it has not been set yet. It is
+!     defined only in the PETs of the component which has the field.
+!-----------------------------------------------------------------------
+
+      tlist = 0
+      tlocal = 0
+
+      call ESMF_VMGetGlobal(gvm, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
+      call ESMF_VMGet(gvm, localPet=globalPet, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
+
+      if (any(petList == globalPet)) then
+        call NUOPC_GetTimestamp(field, isValid=isValid, time=time, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+            line=__LINE__, file=FILENAME)) return
+        if (isValid) then
+          call ESMF_TimeGet(time, yy=tlocal(1), mm=tlocal(2),           &
+                            dd=tlocal(3), h=tlocal(4), m=tlocal(5),     &
+                            s=tlocal(6), rc=rc)
+          if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
+              line=__LINE__, file=FILENAME)) return
+        end if
+      end if
+
+      call ESMF_VMAllReduce(vm, tlocal, tlist, 9, ESMF_REDUCE_MAX, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+          line=__LINE__, file=FILENAME)) return
+
+    end subroutine get_timestamp
 
 end module mod_esmf_cpl
