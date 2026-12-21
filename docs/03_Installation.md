@@ -79,7 +79,7 @@ In the RegCM namelist the coupling with the ocean is activated by:
 /
 ```
 
-**cpldt** is the coupling interval in seconds (default 21600): give the ATM-OCN one of the driver, that is **TimeStep** divided by the ATM-OCN value of **DividerForTStep** in `namelist.rc`. The driver does not check it. RegCM uses it only to choose when it sets the mask of the points coupled with the ocean: at the end of the first interval. To plot 3D fields with the co-processing component set also **icopcpl = 1**. The diurnal cycle SST scheme (**idcsst**) is switched off by RegCM when **iocncpl = 1**.
+**cpldt** is the coupling interval in seconds (default 3600; 21600 in older versions of RegCM): give the ATM-OCN one of the driver, that is **TimeStep** divided by the ATM-OCN value of **DividerForTStep** in `namelist.rc`. The driver does not check it. RegCM uses it only to choose when it sets the mask of the points coupled with the ocean: at the end of the first interval. To plot 3D fields with the co-processing component set also **icopcpl = 1**. The diurnal cycle SST scheme (**idcsst**) is switched off by RegCM when **iocncpl = 1**.
 
 ### 3.2.2 MITgcm
 
