@@ -1695,6 +1695,15 @@ module mod_esmf_ocn
                              line=__LINE__, file=FILENAME)) return
 
 !-----------------------------------------------------------------------
+!     Perform halo region update
+!-----------------------------------------------------------------------
+
+      call ESMF_FieldHalo(field, routehandle=rh_halo,                   &
+                          checkflag=.false., rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+!-----------------------------------------------------------------------
 !     Loop over decomposition elements (DEs)
 !-----------------------------------------------------------------------
 
