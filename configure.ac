@@ -283,8 +283,8 @@ if eval "test x$DEBUG = x1"; then
     AC_SUBST(FCFLAGS)
   fi
   if eval "test x"$FC" = xpgf90 -o x"$FC" = xpgf95"; then
-    FCFLAGS="-Mbounds -Mcache_align -Mchkfpstk -Mchkstk -Mdalign -Mdclchk \
-             -Mdepchk -Miomutex -Mrecursive -Msave -Ktrap=fp -O0 -g $FCFLAGS"
+    FCFLAGS="-Mbounds -Mcache_align -Mchkstk -Mdalign -Mdclchk \
+             -Mdepchk -Mrecursive -Msave -Ktrap=fp -O0 -g $FCFLAGS"
     AC_SUBST(FCFLAGS)
   fi
 else
@@ -316,7 +316,7 @@ else
     AC_SUBST(FCFLAGS)
   fi
   if eval "test x"$FC" = xpgf90 -o x"$FC" = xpgf95"; then
-    FCFLAGS="-fastsse $FCFLAGS"
+    FCFLAGS="-fast $FCFLAGS"
     AC_SUBST(FCFLAGS)
   fi
   if eval "test x"$CXX" = xicpc"; then
