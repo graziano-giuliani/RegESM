@@ -1330,6 +1330,7 @@ module mod_esmf_cop
 !-----------------------------------------------------------------------
 !     Deallocate temporary arrays to free the memory
 !-----------------------------------------------------------------------
+      call convert_units(trim(itemNameList(i)), var1d)
 
       if (allocated(var1d)) deallocate(var1d)
 
@@ -1388,6 +1389,7 @@ module mod_esmf_cop
       if (enablePerfCheck) then
         call ESMF_VMWtime(stime, rc=rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+      call convert_units(trim(itemNameList(i)), var1d)
                                line=__LINE__, file=__FILE__)) return
       end if
 
@@ -1501,6 +1503,30 @@ module mod_esmf_cop
       integer, intent(in) :: petCount
       integer, intent(in) :: localPet
       integer, intent(in) :: dims(:)
+    subroutine convert_units(fname, var)
+      implicit none
+
+!-----------------------------------------------------------------------
+!     Apply scale factor and offset of the exchange field table. The
+!     missing values are left as they are
+!-----------------------------------------------------------------------
+
+      character(len=*), intent(in) :: fname
+      real(ESMF_KIND_R4), intent(inout) :: var(:)
+
+      integer :: id
+      real(ESMF_KIND_R8) :: sfac, addo
+
+      id = get_varid(models(Icopro)%importField, fname)
+      sfac = models(Icopro)%importField(id)%scale_factor
+      addo = models(Icopro)%importField(id)%add_offset
+
+      where (abs(var) < 0.1*MISSING_R4)
+        var = real(var*sfac+addo, ESMF_KIND_R4)
+      end where
+
+    end subroutine convert_units
+
       integer, intent(in) :: lb(:)
       integer, intent(in) :: ub(:)
       integer, intent(in) :: nPoints
