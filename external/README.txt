@@ -10,6 +10,10 @@
 ! User have to select one of the table which is sutable for its 
 ! application and copy or link it to the run directory by modifying
 ! its name as 'exfield.tbl'
+!
+! NOTE: these are old examples, not updated for the current version of
+! the models. The one in use for RegCM + MITgcm + CHyM is in
+! docs/04_Usage.md. The surface pressure of RegCM is now in Pa.
 !-----------------------------------------------------------------------
 ! Field Table
 !-----------------------------------------------------------------------

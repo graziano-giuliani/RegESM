@@ -1,5 +1,7 @@
 # Chapter 2: Benchmark
 
+> **Historical results.** These benchmarks were made in 2015 with the original RegESM, RegCM 4.4, ROMS and HD. They are kept for reference: they do not describe the performance of this branch, where ROMS and HD are untested, and no new benchmark has been made.
+
 This section mainly aims to give detaied information about the benchmark results performed with different workload and also computing environment. The results that are presented here will also include details about used model components (i.e. versions, domain configuration etc.) as well as driver configuration and the computing resource.
 
 ## 2.1 Three component case: ATM-OCN-RTM

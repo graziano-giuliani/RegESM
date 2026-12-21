@@ -1,5 +1,7 @@
 # Chapter 5: Installation and Usage of Co-processing Component
 
+> **Not tested with a real ParaView in this branch.** The co-processing code has been updated to ESMF 9 and to RegCM 5, and tested only with a small library in place of Catalyst. The instructions to install ParaView (Sec. 5.1 and 5.2) are those of the original RegESM, for versions 5.3 and 5.4 of 2017: the interface of Catalyst has changed since then, and the recent versions of ParaView are not supported.
+
 To use newly introduced co-processing component (COP) in **RegESM 1.1**, user needs to install additional third-party libraries and tools depending on underlying working environment. In this case, two types of working environment are supported:
 
 1. Single server with access to X window and graphics hardware
@@ -93,26 +95,17 @@ For configuration of ParaView, **EGL\_INCLUDE\_DIR**, **EGL\_LIBRARY**, **EGL\_g
 
 ## 5.3 Model Components and COP Support
 
-The newly introduced state-of-art co-processing component initially tested with two component (**ATM** and **OCN**) model configuration but there is a plan to test with more component including RTM and WAV to have better analysis of multi-component model simulations in very high temporal resolution.
+The run sequences with the co-processing component are **ATM-OCN-COP** and **ATM-OCN-RTM-COP**. The MITgcm of MED12-ocean-mit stops if it does not get the rivers: use the second one.
 
-To run the coupled modeling system along with **COP** component, user needs to apply minor patch to **ATM** model component. The patch mainly makes three-dimensional fields available to the **COP** component, which were not used in conventional coupled modeling systems. The user also note that three-dimensional fields are interpolated vertically from sigma coordinate to height levels before sending **COP** component. In this case, vertical height levels used for the interpolation is defined in [namelist.rc](../namelist.rc) configuration file. 
+RegCM 5 has the three-dimensional fields for **COP** and needs no patch: set **icopcpl = 1** in **&physicsparam**. The fields are interpolated to heights above the sea level, defined by **AtmLevs** in [namelist.rc](../namelist.rc), with all the dynamical cores. The first plot, at the initial time, has no three-dimensional data. The patches in `tools/cop` are for RegCM 4 and are not needed.
 
-The co-processing component is tested with a development version of atmospheric model component (**RegCM**), which does not have required modifications for **COP** coupling. The following command can be used to retrive code (directory called as **r6146**) and apply patch.
-
-```
-svn checkout -r6146 --username [TYPE YOUR USER NAME] https://gforge.ictp.it/svn/regcm/branches/regcm-core r6146
-cd r6146
-wget https://github.com/uturuncoglu/RegESM/raw/master/tools/cop/regcm_r6146_COP.patch
-patch -p 1 < regcm_r6146_COP.patch
-```
-
-The RegESM modeling system can be installed with COP support using following command,
+RegESM is compiled with COP support by adding the directory of ParaView to the configure options of [Section 3](03_Installation.md):
 
 ```
-./configure --prefix=`pwd` --with-atm=../../atm/r6146 --with-ocn=../../ocn/Build CC=icc FC=ifort MPIFC=mpiifort CXX=icpc
+./configure --with-atm=$BASE/RegCM --with-ocn=$BASE/MITgcm/build --with-rtm=$BASE/CHyM_cpl --with-paraview=$PARAVIEW_BUILD
 ```
 
-The detailed information about RegESM installation can be found in [Sec. 3](03_Installation.md). In the current version of COP component, only two-dimensional ocean model fields can be processed. This limitation will be removed in the future relase of coupled modeling system by modifiying ocean model component (**OCN**) to allow exchanging three-dimensional fields along with vertical interpolation (only for **ROMS** and from s-coordinate to depth levels). 
+The detailed information about RegESM installation can be found in [Sec. 3](03_Installation.md). In the current version of COP component, only two-dimensional ocean model fields can be processed. This limitation will be removed in the future relase of coupled modeling system by modifiying ocean model component (**OCN**) to allow exchanging three-dimensional fields along with vertical interpolation (only for **ROMS**, untested in this branch, and from s-coordinate to depth levels).
 
 ## References
 

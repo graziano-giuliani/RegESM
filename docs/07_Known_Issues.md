@@ -1,12 +1,12 @@
 # Chapter 7: Known Issues
 
-## 7.1 Two Level Interpolation
+## 7.1 Version of ESMF
 
-There is a know problem in the ESMF side and its nearest-neighbor interpolation support. The nearest-neighbor search causes error if the internal piece of the source grid is completely masked out on a processor. The problem appears along with the large and unrealistic values in the result field (at source grid) when specific number of processor is used. The number of processor that causes to the error depends on the grid size, land-sea masking and also number of tiles in each direction (x and y) that is used for the domain decomposition purposes. The problem exists in the ESMF library (**6.3.0r**) but it is fixed in the newer versions (**> 6.3.0r**).
+This branch works only with ESMF 9.0.0. The errors of the two level interpolation and of the three component case, described here in the past, were in versions 6 and 7 of ESMF.
 
-## 7.2 Problem in Three Component Case
+## 7.2 River outlets lost
 
-The ESMF library (version **< 7.0.0b38**) has a bug and the modeling system does not run as expected when three component case (**ATM+OCN+RTM**) is activated. The problem is in the NUOPC layer of the ESMF library but it is fixed in version **7.0.0b38**.
+At the start the driver writes in the standard output the number of rivers which reach the ocean, and a warning for the outlets which are left out. With CHyM use the **neardtos** interpolation for the RTM fields. Outlets farther than **RiverMaxDist** from the ocean model sea are not used: increase it only if their distance is reasonable. If points are dropped because they are not isolated, increase the separation of the outlets in CHyM.
 
 ## 7.3 Unaligned and/or Mismatched Component Grids
 
@@ -87,8 +87,8 @@ Then, ESMF library can be installed as usual. Also note that ESMF_DIR and ESMF_L
 
 **The modifications for Model Codes:**
 
-After installation of ESMF library, all the model components must be installed with **-fp-model precise** compiler flag (Intel). **The RegCM version < 4.4.5.7 could have -fp-model fast=2 by default** for better optimization but it is very dangerous. If this is the case, user must edit configure.ac to change **-fp-model fast=2** to **-fp- model precise**. Then, **bootstrap.sh** script must be executed to create modified configure script.
+After installation of ESMF library, all the model components must be installed with **-fp-model precise** compiler flag (Intel). This includes MITgcm and CHyM.
 
-## 7.5 Problem in SST Update for RegCM coupling
+## 7.5 Diurnal cycle of the SST in RegCM
 
-The diurnal cycle SST scheme (**idcsst**) must be deactivated (set to 0) along with the ocean model coupling. It basically overwrites the SST data come from ocean component and might create strange results in the model. This problem exists in all **RegCM 4.4.X.X** versions. The new control will be added to **RegCM 4.5** to automatically disable diurnal cycle SST scheme when the coupling is activated (**iocncpl = 1**).
+The diurnal cycle SST scheme of RegCM (**idcsst**) would overwrite the SST coming from the ocean model. RegCM 5 switches it off when the coupling is active (**iocncpl = 1**), and writes a message.

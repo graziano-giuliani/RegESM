@@ -3,30 +3,33 @@ RegESM: **Reg**ional **E**arth **S**ystem **M**odel
 
 [![DOI](https://zenodo.org/badge/7665906.svg)](https://zenodo.org/badge/latestdoi/7665906)
 
-Supported Components
-====================
+This is the branch of RegESM maintained at ICTP for the Regional Earth System Model RegCM-ES. It derives from the [original RegESM](https://github.com/uturuncoglu/RegESM) by Ufuk Utku Turuncoglu, and is developed and tested only for the coupling of **RegCM**, **MITgcm** and **CHyM**.
 
-* Atmosphere (ATM):
-    * [RegCM](http://gforge.ictp.it/gf/project/regcm/) version 5
-    * [WRF](http://www2.mmm.ucar.edu/wrf/users/download/get_source.html) version 3.8.1
-* Ocean (OCN): 
-    * [ROMS](http://www.myroms.org) revision 809
-    * [ROMS-Ice](https://github.com/kshedstrom/roms): The driver is not tested with new CICE implementation !!!
-    * [MITgcm](https://github.com/graziano-giuliani/MITgcm)
-* River Routing (RTM): 
-    * [HD](http://www.mpimet.mpg.de/en/science/the-land-in-the-earth-system/terrestrial-hydrology/hd-model.html) version 1.0.2
-    * [CHyM](https://github.com/graziano-giuliani/CHyM_cpl)
-* Wave (WAV):
-    * [WAM](http://journals.ametsoc.org/doi/pdf/10.1175/1520-0485(1988)018%3C1775:TWMTGO%3E2.0.CO%3B2) version Cycle\_4.5.3\_MPI
-* Co-processing (COP):
-    * [ParaView](http://www.paraview.org) version 5.4.1: It requires [Catalyst](http://www.paraview.org/in-situ/) module and also GPU with graphics mode enabled.
+Model Components
+================
+
+| Component | Model | Status in this branch |
+|---|---|---|
+| Atmosphere (ATM) | [RegCM](https://github.com/ICTP/RegCM) version 5 | Supported |
+| | [WRF](https://github.com/wrf-model/WRF) version 3.8.1 | **Untested** |
+| Ocean (OCN) | [MITgcm](https://github.com/graziano-giuliani/MITgcm) (fork, with the coupling code in [MED12-ocean-mit](https://github.com/graziano-giuliani/MED12-ocean-mit)) | Supported |
+| | [ROMS](https://www.myroms.org) revision 809, [ROMS-Ice](https://github.com/kshedstrom/roms) | **Untested** |
+| River routing (RTM) | [CHyM](https://github.com/graziano-giuliani/CHyM_cpl) | Supported |
+| | HD version 1.0.2 | **Untested** |
+| Wave (WAV) | WAM Cycle 4.5.3 MPI | **Untested** |
+| Co-processing (COP) | [ParaView](https://www.paraview.org) Catalyst, version 5.4.1 | Not tested with a real ParaView in this branch |
+
+**Supported** is the configuration for which this branch is developed. **Untested** means that the interface written for the original RegESM is still in the code, but it has not been compiled or run with the model after the changes made here (ESMF 9, NUOPC, interpolation, run sequence). It may not work: who needs WRF, ROMS, HD or WAM must verify it, or start from the [original RegESM](https://github.com/uturuncoglu/RegESM).
 
 Prerequisites
 =============
 
 * RegESM itself (as a driver)
 * Earth System Modeling Framework (ESMF) Library: version [9.0.0](https://github.com/esmf-org/esmf/releases/tag/v9.0.0). The configure script finds it from the `ESMFMKFILE` environment variable
-* Model Components (eventually patched and installed with coupling support - see documentation for more information)
+* Model components, compiled with coupling support: see [Installation](docs/03_Installation.md)
+* NetCDF (C and Fortran) and MPI libraries, GNU autotools
+
+After the installation `make check` tests the data exchange with small stand-ins for the models, see [test/README.md](test/README.md).
 
 Documentation
 =============
@@ -43,7 +46,7 @@ Documentation
 Tutorial
 ========
 
-A tutorial for two component coupling (RegCM+ROMS) over Black Sea can be found in [here](https://github.com/uturuncoglu/summer_school-resm_2016). This repository is the same one that is used in First Regional Earth Sistem Modeling Summer School 2016 held in ITU, Turkey.
+The original RegESM has a tutorial, not updated for this branch, where ROMS is untested. A tutorial for two component coupling (RegCM+ROMS) over Black Sea can be found in [here](https://github.com/uturuncoglu/summer_school-resm_2016). This repository is the same one that is used in First Regional Earth Sistem Modeling Summer School 2016 held in ITU, Turkey.
 
 Talks
 =====
@@ -80,6 +83,15 @@ Previous publications with early version of the two-component (atmosphere-ocean)
 Release Notes
 =============
 ## Updates
+
+### ICTP branch, after Version 1.3
+* ESMF 9.0.0 is required, found from `ESMFMKFILE`
+* Conservative interpolation of the fluxes and of the runoff; each river outlet goes to the nearest sea point
+* RTM runs at the end of the day with the runoff of the same day
+* Run sequence ATM-OCN-RTM-COP
+* Configure recognizes the compiler from its version message
+* `make check`: test of the ATM-OCN-RTM data exchange
+* WRF, ROMS, HD and WAM are untested
 
 ### New in Version 1.3
 * Updated for ESMF 8.0, added CHyM hydrological model as RTM component

@@ -1,5 +1,8 @@
 Documentation
 =============
+
+This branch is developed and tested only with RegCM, MITgcm and CHyM. **WRF, ROMS, HD and WAM are untested**: see [Model Design](01_Model_Design.md).
+
 **Table of Contents:**
 
 1. [Model Design](01_Model_Design.md)
