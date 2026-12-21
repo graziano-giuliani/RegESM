@@ -383,6 +383,9 @@ module mod_esmf_esm
 
 !-----------------------------------------------------------------------
 !     ATM-OCN-RTM
+!     RTM runs at the end of its time step, with the runoff of the same
+!     day: ATM accumulates it over the day. The discharge goes to OCN in
+!     the next day.
 !-----------------------------------------------------------------------
 
       else if (runid == 12100) then
@@ -412,7 +415,6 @@ module mod_esmf_esm
         ! set up free format run sequence
         runSeqFF = NUOPC_FreeFormatCreate(stringList=(/ &
           " @*            ",    &
-          "   ATM -> RTM  ",    &
           "   RTM -> OCN  ",    &
           "   @*          ",    &
           "     ATM -> OCN",    &
@@ -420,6 +422,7 @@ module mod_esmf_esm
           "     OCN       ",    &
           "     ATM       ",    &
           "   @           ",    &
+          "   ATM -> RTM  ",    &
           "   RTM         ",    &
           " @             " /), &
           rc=rc)
@@ -468,7 +471,6 @@ module mod_esmf_esm
         ! set up free format run sequence
         runSeqFF = NUOPC_FreeFormatCreate(stringList=(/ &
           " @*            ",    &
-          "   ATM -> RTM  ",    &
           "   RTM -> OCN  ",    &
           "   @*          ",    &
           "     ATM -> OCN",    &
@@ -479,6 +481,7 @@ module mod_esmf_esm
           "     OCN       ",    &
           "   @           ",    &
           "   WAV         ",    &
+          "   ATM -> RTM  ",    &
           "   RTM         ",    &
           " @             " /), &
           rc=rc)

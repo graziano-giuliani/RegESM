@@ -16,7 +16,9 @@ module mod_esmf_rtm
   use NUOPC_Model, only :                                           &
       NUOPC_SetServices          => SetServices,                    &
       NUOPC_Label_Advance        => label_Advance,                  &
-      NUOPC_Label_DataInitialize => label_DataInitialize
+      NUOPC_Label_DataInitialize => label_DataInitialize,           &
+      NUOPC_Label_CheckImport    => label_CheckImport,              &
+      NUOPC_ModelGet
 
   use mod_types
   use mod_shared
@@ -89,6 +91,13 @@ module mod_esmf_rtm
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
+      call NUOPC_CompSpecialize(gcomp,                                  &
+                                specLabel=NUOPC_Label_CheckImport,      &
+                                specPhaseLabel="RunPhase1",             &
+                                specRoutine=RTM_CheckImport, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
 !-----------------------------------------------------------------------
 !     Register finalize routine
 !-----------------------------------------------------------------------
@@ -101,6 +110,52 @@ module mod_esmf_rtm
                              line=__LINE__, file=FILENAME)) return
 
     end subroutine RTM_SetServices
+
+    subroutine RTM_CheckImport(gcomp, rc)
+      implicit none
+
+!-----------------------------------------------------------------------
+!     RTM runs after ATM, with the runoff of the same time step: the
+!     import fields must be at the end of the step and not, as in the
+!     NUOPC default, at the beginning
+!-----------------------------------------------------------------------
+
+      type(ESMF_GridComp) :: gcomp
+      integer, intent(out) :: rc
+
+      logical :: atCorrectTime
+      type(ESMF_Time) :: currTime
+      type(ESMF_TimeInterval) :: timeStep
+      type(ESMF_Clock) :: driverClock
+      type(ESMF_State) :: importState
+
+      rc = ESMF_SUCCESS
+
+      call NUOPC_ModelGet(gcomp, driverClock=driverClock,               &
+                          importState=importState, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      call ESMF_ClockGet(driverClock, currTime=currTime,                &
+                         timeStep=timeStep, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      atCorrectTime = NUOPC_IsAtTime(importState, currTime+timeStep,    &
+                                     rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      if (.not. atCorrectTime) then
+        call ESMF_LogSetError(ESMF_RC_ARG_BAD,                          &
+                              msg="NUOPC INCOMPATIBILITY DETECTED: "//  &
+                              "Import Fields not at correct time",      &
+                              line=__LINE__, file=FILENAME,             &
+                              rcToReturn=rc)
+        return
+      end if
+
+    end subroutine RTM_CheckImport
 
     subroutine RTM_SetInitializeP1(gcomp, importState, exportState,   &
                                    clock, rc)
@@ -818,7 +873,7 @@ module mod_esmf_rtm
       type(ESMF_VM) :: vm
       type(ESMF_Clock) :: clock
       type(ESMF_TimeInterval) :: timeStep, timeFrom, timeTo
-      type(ESMF_Time) :: startTime, stopTime, currTime, refTime
+      type(ESMF_Time) :: startTime, stopTime, currTime
       type(ESMF_State) :: importState, exportState
 
       rc = ESMF_SUCCESS
@@ -843,7 +898,7 @@ module mod_esmf_rtm
 
       call ESMF_ClockGet(clock, timeStep=timeStep,                      &
                          startTime=startTime, stopTime=stopTime,        &
-                         currTime=currTime, refTime=refTime, rc=rc)
+                         currTime=currTime, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
@@ -908,11 +963,9 @@ module mod_esmf_rtm
 !     Get import fields
 !-----------------------------------------------------------------------
 
-      if ((currTime /= refTime) .or. restarted) then
-        call RTM_Get(gcomp, rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                               line=__LINE__, file=FILENAME)) return
-      end if
+      call RTM_Get(gcomp, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
       call ESMF_TimeGet(currTime, yy=iyear, mm=imonth,                  &
                         dd=iday, h=ihour, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
