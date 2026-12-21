@@ -1,7 +1,11 @@
 # Chapter 4: Usage
 
 To run the RegESM model, user needs to modify two driver configuration files in addition to the configuration files of individual model components:
-* Exchange field table ([exfield.tbl](https://github.com/uturuncoglu/RegESM/blob/master/external/exfield_000.tbl))* Driver configuration file ([namelist.rc](https://github.com/uturuncoglu/RegESM/blob/master/namelist.rc))Then, user can run the RegESM coupled modeling system. Also note that both file (exchange field definition and the driver configuration) must be placed with the same directory as RegESM executable file.
+
+* Exchange field table ([exfield.tbl](https://github.com/uturuncoglu/RegESM/blob/master/external/exfield_000.tbl))
+* Driver configuration file ([namelist.rc](https://github.com/uturuncoglu/RegESM/blob/master/namelist.rc))
+
+Then, user can run the RegESM coupled modeling system. Also note that both file (exchange field definition and the driver configuration) must be placed with the same directory as RegESM executable file.
 
 ## 4.1 Exchange Field Table (exfield.tbl)
 
@@ -222,9 +226,11 @@ The detailed explanation of each configuration option can be found in following 
 |:---:|:---:|
 | **1** | The **river position** index (I,J) or geographic coordinate (LON,LAT) pair. The driver is able to calculate indexes from geographic coordinate |
 | **2** | The **river type** can be assgined as **0)** not active, **1)** active via RTM and **2)** active but constant monthly values are used from the table | 
-| **3** | The **effective radius** is used along with **RiverOpt = 2** and the unit is in kilometer. It controls the area of extent of the river discharge. || **4** | The **river coordinate** is used if **River Type = 0**, then I, J pair must be given. Otherwise LON, LAT is expected. The algorithm finds the closest ocean model grid and distributes the river discharge by using effective radius. |
+| **3** | The **effective radius** is used along with **RiverOpt = 2** and the unit is in kilometer. It controls the area of extent of the river discharge. |
+| **4** | The **river coordinate** is used if **River Type = 0**, then I, J pair must be given. Otherwise LON, LAT is expected. The algorithm finds the closest ocean model grid and distributes the river discharge by using effective radius. |
 | **5** | The **river direction** is used only in **ROMS** coupling and **RiverOpt = 1** |
-| **6** | The **number of source point for specific river mouth** is used to distribute the river discharge along the source point for same river. The driver basically divides the river discharge to given number to find the discharge of the each individual source point. It is used only in **ROMS** coupling and **RiverOpt = 1** || **7** | The **monthly discharge data** is used if **River type = 1**, then these values are assumed as correction factors or weights (one for each river – total count is 12) for simplified bias correction. The weights must be between 0 and 1 to correct seasonal distribution of river discharge. The correction factors can be calculated by comparing river discharges calculated by **RTM** component and observations. If **River type = 2**, then these values are used as monthly river discharge for specified river. In this case, **RTM** component does not provide discharge for these rivers. This option currently only works with the **RegCM+ROMS+HD** configuration and still testing for **RegCM+MITgcm+HD**.
+| **6** | The **number of source point for specific river mouth** is used to distribute the river discharge along the source point for same river. The driver basically divides the river discharge to given number to find the discharge of the each individual source point. It is used only in **ROMS** coupling and **RiverOpt = 1** |
+| **7** | The **monthly discharge data** is used if **River type = 1**, then these values are assumed as correction factors or weights (one for each river – total count is 12) for simplified bias correction. The weights must be between 0 and 1 to correct seasonal distribution of river discharge. The correction factors can be calculated by comparing river discharges calculated by **RTM** component and observations. If **River type = 2**, then these values are used as monthly river discharge for specified river. In this case, **RTM** component does not provide discharge for these rivers. This option currently only works with the **RegCM+ROMS+HD** configuration and still testing for **RegCM+MITgcm+HD**.
 
 ## 4.3 Running RegESM
 
@@ -233,19 +239,71 @@ Running of the coupled model is very similar to running any other standalone mod
 **PBS script (two component case, RegCM-ROMS):**
 
 ```
-#!/bin/bash#PBS -N test#PBS -l walltime=24:00:00 #PBS -l nodes=72#PBS -q esp
-# Load required modules. /etc/profile.d/modules.shmodule purgemodule load intel/2013module load openmpi/1.6.5/intel/2013
+#!/bin/bash
+#PBS -N test
+#PBS -l walltime=24:00:00 #PBS -l nodes=72
+#PBS -q esp
 
-# ESMF specific environment variablessetenv PROGS /home/netapp/clima-users/users/uturunco/progssetenv XERCES $PROGS/xerces-c-3.1.1setenv PNETCDF $PROGS/parallel-netcdf-1.3.1setenv NETCDF $PROGS/netcdf-4.3.0setenv HDF5 $PROGS/hdf5-1.8.11setenv PATH $NETCDF/bin:$PNETCDF/bin:$PATHsetenv LD_LIBRARY_PATH $NETCDF/lib:$PNETCDF/lib:$XERCES/lib:$HDF5/lib:$PROGS/zlib- 1.2.8/lib:$LD_LIBRARY_PATHsetenv ESMF_OS Linuxsetenv ESMF_TESTMPMD OFFsetenv ESMF_TESTHARNESS_ARRAY RUN_ESMF_TestHarnessArray_default setenv ESMF_TESTHARNESS_FIELD RUN_ESMF_TestHarnessField_default setenv ESMF_DIR $PROGS/esmf-6.2.0setenv ESMF_TESTWITHTHREADS OFFsetenv ESMF_INSTALL_PREFIX ${ESMF_DIR}/install_dirsetenv ESMF_COMM openmpisetenv ESMF_TESTEXHAUSTIVE ONsetenv ESMF_BOPT Osetenv ESMF_OPENMP OFFsetenv ESMF_SITE defaultsetenv ESMF_ABI 64setenv ESMF_COMPILER intelsetenv ESMF_PIO internalsetenv ESMF_PNETCDF "standard"setenv ESMF_PNETCDF_INCLUDE ${PNETCDF}/includesetenv ESMF_PNETCDF_LIBPATH ${PNETCDF}/libsetenv ESMF_NETCDF "split"setenv ESMF_NETCDF_INCLUDE ${NETCDF}/includesetenv ESMF_NETCDF_LIBPATH ${NETCDF}/lib
-setenv ESMF_XERCES "standard"setenv ESMF_XERCES_INCLUDE ${XERCES}/include setenv ESMF_XERCES_LIBPATH ${XERCES}/libsetenv ESMF_LIB "${ESMF_INSTALL_PREFIX}/lib/lib${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_ABI }.${ESMF_COMM}.${ESMF_SITE}"setenv ESMFMKFILE "${ESMF_LIB}/esmf.mk"setenv PATH "${ESMF_DIR}/apps/apps${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_ABI}.${ESM F_COMM}.${ESMF_SITE}:${PATH}"setenv LD_LIBRARY_PATH ${ESMF_LIB}:${LD_LIBRARY_PATH}setenv PATH ${ESMF_INSTALL_PREFIX}/bin/bin${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_AB I}.${ESMF_COMM}.${ESMF_SITE}:${PATH}
-# Run coupled modelcd /home/netapp/clima-users/users/uturunco/MED/RegESM/run2 ulimit -s unlimitedmpirun -v ./regesm.x regcm.in_MED50km >& regesmout.txt
+# Load required modules
+. /etc/profile.d/modules.sh
+module purge
+module load intel/2013
+module load openmpi/1.6.5/intel/2013
+
+# ESMF specific environment variables
+setenv PROGS /home/netapp/clima-users/users/uturunco/progs
+setenv XERCES $PROGS/xerces-c-3.1.1
+setenv PNETCDF $PROGS/parallel-netcdf-1.3.1
+setenv NETCDF $PROGS/netcdf-4.3.0
+setenv HDF5 $PROGS/hdf5-1.8.11
+setenv PATH $NETCDF/bin:$PNETCDF/bin:$PATH
+setenv LD_LIBRARY_PATH $NETCDF/lib:$PNETCDF/lib:$XERCES/lib:$HDF5/lib:$PROGS/zlib- 1.2.8/lib:$LD_LIBRARY_PATH
+setenv ESMF_OS Linux
+setenv ESMF_TESTMPMD OFF
+setenv ESMF_TESTHARNESS_ARRAY RUN_ESMF_TestHarnessArray_default setenv ESMF_TESTHARNESS_FIELD RUN_ESMF_TestHarnessField_default setenv ESMF_DIR $PROGS/esmf-6.2.0
+setenv ESMF_TESTWITHTHREADS OFF
+setenv ESMF_INSTALL_PREFIX ${ESMF_DIR}/install_dir
+setenv ESMF_COMM openmpi
+setenv ESMF_TESTEXHAUSTIVE ON
+setenv ESMF_BOPT O
+setenv ESMF_OPENMP OFF
+setenv ESMF_SITE default
+setenv ESMF_ABI 64
+setenv ESMF_COMPILER intel
+setenv ESMF_PIO internal
+setenv ESMF_PNETCDF "standard"
+setenv ESMF_PNETCDF_INCLUDE ${PNETCDF}/include
+setenv ESMF_PNETCDF_LIBPATH ${PNETCDF}/lib
+setenv ESMF_NETCDF "split"
+setenv ESMF_NETCDF_INCLUDE ${NETCDF}/include
+setenv ESMF_NETCDF_LIBPATH ${NETCDF}/lib
+setenv ESMF_XERCES "standard"
+setenv ESMF_XERCES_INCLUDE ${XERCES}/include setenv ESMF_XERCES_LIBPATH ${XERCES}/lib
+setenv ESMF_LIB "${ESMF_INSTALL_PREFIX}/lib/lib${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_ABI }.${ESMF_COMM}.${ESMF_SITE}"
+setenv ESMFMKFILE "${ESMF_LIB}/esmf.mk"
+setenv PATH "${ESMF_DIR}/apps/apps${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_ABI}.${ESM F_COMM}.${ESMF_SITE}:${PATH}"
+setenv LD_LIBRARY_PATH ${ESMF_LIB}:${LD_LIBRARY_PATH}
+setenv PATH ${ESMF_INSTALL_PREFIX}/bin/bin${ESMF_BOPT}/${ESMF_OS}.${ESMF_COMPILER}.${ESMF_AB I}.${ESMF_COMM}.${ESMF_SITE}:${PATH}
+
+# Run coupled model
+cd /home/netapp/clima-users/users/uturunco/MED/RegESM/run2 ulimit -s unlimited
+mpirun -v ./regesm.x regcm.in_MED50km >& regesmout.txt
 ```
 
 **LSF Script (two component case, RegCM-ROMS):**
 
 ```
-#!/bin/bash#BSUB -P avktis#BSUB -J cpl##BSUB -q mid#BSUB -q deci9#BSUB -m karadeniz_prace #BSUB -o %J.out#BSUB -e %J.err#BSUB -a intelmpi#BSUB -n 32
-mpirun.lsf ./regesm.x regcm.in_MED50km med12.in > regesmout.txt
+#!/bin/bash
+#BSUB -P avktis
+#BSUB -J cpl
+##BSUB -q mid
+#BSUB -q deci9
+#BSUB -m karadeniz_prace #BSUB -o %J.out
+#BSUB -e %J.err
+#BSUB -a intelmpi
+#BSUB -n 32
+
+mpirun.lsf ./regesm.x regcm.in_MED50km med12.in > regesmout.txt
 ```
 
 **SLURM Script (three component case, RegCM+ROMS+COP):**
