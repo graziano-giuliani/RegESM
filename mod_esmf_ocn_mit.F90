@@ -23,8 +23,9 @@ module mod_esmf_ocn
   use mod_types
   use mod_shared
 
-  use mod_mit_gcm, only : sNx, sNy, nSx, nSy, OLx, OLy, Nx, Ny,  &
-                          nPx, nPy, myXGlobalLo, myYGlobalLo
+  use mod_mit_gcm, only : sNx, sNy, nSx, nSy, OLx, OLy,          &
+                          enea_fNx, enea_fNy, enea_nTiles,        &
+                          enea_tBaseX, enea_tBaseY, enea_myTile
 
   implicit none
 
@@ -61,7 +62,24 @@ module mod_esmf_ocn
   integer :: myThid = 1
   integer :: iLoop = 1
   integer :: myIter = 0
-  integer, allocatable :: mpi_myXGlobalLo(:), mpi_myYGlobalLo(:)
+
+!-----------------------------------------------------------------------
+! Decomposition of the ocean. Each tile of MITgcm is a DE of ESMF, with
+! the same number (DE = tile-1). The blank tiles of pkg/exch2 (all land)
+! are kept as DEs, fully masked, so that every cell has its corners for
+! the conservative interpolation; they are given in turn to the PETs.
+!
+!   fNx, fNy     : size of the ocean domain
+!   tileOwner(t) : PET of MITgcm tile t, -1 for a blank tile
+!   deTile(j)    : tile of local DE j
+!   deBi, deBj   : (bi,bj) of local DE j in MITgcm, 0 for a blank tile
+!-----------------------------------------------------------------------
+
+  integer :: fNx = 0, fNy = 0
+  integer, allocatable :: tileOwner(:)
+  integer, allocatable :: deTile(:), deBi(:), deBj(:)
+  real(ESMF_KIND_R4), allocatable :: blankLonC(:,:), blankLatC(:,:)
+  real(ESMF_KIND_R4), allocatable :: blankLonG(:,:), blankLatG(:,:)
 
   type(ESMF_RouteHandle) :: rh_halo
 
@@ -635,8 +653,10 @@ module mod_esmf_ocn
       integer, intent(inout) :: rc
 
       integer :: i, j, k, m, n, p, nr, bi, bj, iG, jG
-      integer :: localDECount, tile
+      integer :: localDECount, tile, nt, nl
       character(ESMF_MAXSTR) :: name
+      integer, allocatable :: myList(:), allList(:), petMap(:), deMap(:)
+      type(ESMF_DELayout) :: delayout
 
       integer(ESMF_KIND_I4), pointer :: ptrM(:,:)
       real(ESMF_KIND_R8), pointer :: ptrX(:,:), ptrY(:,:), ptrA(:,:)
@@ -659,57 +679,102 @@ module mod_esmf_ocn
           line=__LINE__, file=FILENAME)) return
 
 !-----------------------------------------------------------------------
-!     Collect bottom-left X-index and bottom-left Y-index
+!     Tiles of MITgcm: owner of each tile, blank tiles given in turn to
+!     the PETs, one DE for each tile
 !-----------------------------------------------------------------------
 
-      if (.not. allocated(mpi_myXGlobalLo)) then
-        allocate(mpi_myXGlobalLo(nPx*nPy))
-        allocate(mpi_myYGlobalLo(nPx*nPy))
-      end if
+      fNx = enea_fNx
+      fNy = enea_fNy
+      nt = enea_nTiles
+      nl = nSx*nSy
 
-      call ESMF_VMAllGatherV(vm, sendData=(/ myXGlobalLo /),            &
-                             sendCount=1, recvData=mpi_myXGlobalLo,     &
-                             recvCounts=(/ (1, k = 0, petCount-1) /),   &
-                             recvOffsets=(/ (k, k = 0, petCount-1) /),  &
-                             rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-      call ESMF_VMAllGatherV(vm, sendData=(/ myYGlobalLo /),            &
-                             sendCount=1, recvData=mpi_myYGlobalLo,     &
-                             recvCounts=(/ (1, k = 0, petCount-1) /),   &
-                             recvOffsets=(/ (k, k = 0, petCount-1) /),  &
-                             rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-!-----------------------------------------------------------------------
-!     Get limits of the grid arrays (based on PET and nest level)
-!-----------------------------------------------------------------------
-
-      if (.not.allocated(deBlockList)) then
-        allocate(deBlockList(2,2,nPx*nPy))
-      end if
-
-      bj = 1
-      bi = 1
-      do tile = 0, (nPx*nPy)-1
-        deBlockList(1,1,tile+1) = mpi_myXGlobalLo(tile+1)
-        deBlockList(1,2,tile+1) = mpi_myXGlobalLo(tile+1)+sNx-1
-        deBlockList(2,1,tile+1) = mpi_myYGlobalLo(tile+1)
-        deBlockList(2,2,tile+1) = mpi_myYGlobalLo(tile+1)+sNy-1
+      allocate(myList(nl), allList(nl*petCount))
+      k = 0
+      do bj = 1, nSy
+        do bi = 1, nSx
+          k = k+1
+          myList(k) = enea_myTile(bi,bj)
+        end do
       end do
+      call ESMF_VMAllGather(vm, sendData=myList, recvData=allList,      &
+                            count=nl, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      if (allocated(tileOwner)) deallocate(tileOwner)
+      allocate(tileOwner(nt), petMap(nt), deBlockList(2,2,nt))
+      tileOwner = -1
+      do k = 1, nl*petCount
+        tileOwner(allList(k)) = (k-1)/nl
+      end do
+      n = 0
+      do tile = 1, nt
+        if (tileOwner(tile) < 0) then
+          petMap(tile) = mod(n, petCount)
+          n = n+1
+        else
+          petMap(tile) = tileOwner(tile)
+        end if
+        deBlockList(1,1,tile) = enea_tBaseX(tile)+1
+        deBlockList(1,2,tile) = enea_tBaseX(tile)+sNx
+        deBlockList(2,1,tile) = enea_tBaseY(tile)+1
+        deBlockList(2,2,tile) = enea_tBaseY(tile)+sNy
+      end do
+      if (localPet == 0) then
+        write(*,'(A,2I6,A,I6,A,I6,A)') ' OCN - domain ', fNx, fNy,      &
+              ', ', nt, ' tiles, ', n, ' blank'
+      end if
 
 !-----------------------------------------------------------------------
 !     Create ESMF DistGrid based on model domain decomposition
 !-----------------------------------------------------------------------
 
+      delayout = ESMF_DELayoutCreate(petMap=petMap, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
       distGrid = ESMF_DistGridCreate(minIndex=(/ 1, 1 /),               &
-                                     maxIndex=(/ Nx, Ny /),             &
+                                     maxIndex=(/ fNx, fNy /),           &
                                      deBlockList=deBlockList,           &
+                                     delayout=delayout,                 &
                                      rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
+
+!-----------------------------------------------------------------------
+!     Local DEs: their tile and its (bi,bj) in MITgcm
+!-----------------------------------------------------------------------
+
+      call ESMF_DELayoutGet(delayout, localDeCount=localDECount, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+      allocate(deMap(localDECount))
+      call ESMF_DELayoutGet(delayout, localDeToDeMap=deMap, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
+      if (allocated(deTile)) deallocate(deTile, deBi, deBj)
+      allocate(deTile(0:localDECount-1), deBi(0:localDECount-1),        &
+               deBj(0:localDECount-1))
+      deBi = 0
+      deBj = 0
+      do j = 0, localDECount-1
+        deTile(j) = deMap(j+1)+1
+        do bj = 1, nSy
+          do bi = 1, nSx
+            if (enea_myTile(bi,bj) == deTile(j)) then
+              deBi(j) = bi
+              deBj(j) = bj
+            end if
+          end do
+        end do
+      end do
+      if (any(deBi == 0)) then
+        call read_blank_grid(rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+      end if
+      deallocate(myList, allList, petMap, deBlockList, deMap)
 
 !-----------------------------------------------------------------------
 !     Define data structure for component grid
@@ -866,58 +931,88 @@ module mod_esmf_ocn
 !     Fill the pointers
 !-----------------------------------------------------------------------
 
-      bj = 1
-      bi = 1
-      if (models(Iocean)%mesh(p)%gtype == Idot) then
+      bi = deBi(j)
+      bj = deBj(j)
+      tile = deTile(j)
+      if (bi == 0) then
+        ! blank tile: all land, coordinates from the grid files
         do n = 1, sNy
           do m = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+m
-            jG = myYGlobalLo-1+(bj-1)*sNy+n
-            ptrX(iG,jG) = xG(m,n,1,1)
-            ptrY(iG,jG) = yG(m,n,1,1)
+            iG = enea_tBaseX(tile)+m
+            jG = enea_tBaseY(tile)+n
+            select case (models(Iocean)%mesh(p)%gtype)
+            case (Idot)
+              ptrX(iG,jG) = blankLonG(iG,jG)
+              ptrY(iG,jG) = blankLatG(iG,jG)
+            case (Icross)
+              ptrX(iG,jG) = blankLonC(iG,jG)
+              ptrY(iG,jG) = blankLatC(iG,jG)
+              ptrM(iG,jG) = models(Iocean)%isLand
+              ptrA(iG,jG) = 1.0d0
+            case (Iupoint)
+              ptrX(iG,jG) = blankLonG(iG,jG)
+              ptrY(iG,jG) = blankLatC(iG,jG)
+              ptrM(iG,jG) = models(Iocean)%isLand
+            case (Ivpoint)
+              ptrX(iG,jG) = blankLonC(iG,jG)
+              ptrY(iG,jG) = blankLatG(iG,jG)
+              ptrM(iG,jG) = models(Iocean)%isLand
+            end select
           end do
         end do
-        ! The ESMF grid has also the corners on the right and top edges of
-        ! the domain, needed by the conservative interpolation
-        if (ubound(ptrX,1) > Nx) then
-          ptrX(Nx+1,:) = 2.0d0*ptrX(Nx,:)-ptrX(Nx-1,:)
-          ptrY(Nx+1,:) = 2.0d0*ptrY(Nx,:)-ptrY(Nx-1,:)
-        end if
-        if (ubound(ptrX,2) > Ny) then
-          ptrX(:,Ny+1) = 2.0d0*ptrX(:,Ny)-ptrX(:,Ny-1)
-          ptrY(:,Ny+1) = 2.0d0*ptrY(:,Ny)-ptrY(:,Ny-1)
-        end if
+      else if (models(Iocean)%mesh(p)%gtype == Idot) then
+        do n = 1, sNy
+          do m = 1, sNx
+            iG = enea_tBaseX(tile)+m
+            jG = enea_tBaseY(tile)+n
+            ptrX(iG,jG) = xG(m,n,bi,bj)
+            ptrY(iG,jG) = yG(m,n,bi,bj)
+          end do
+        end do
       else if (models(Iocean)%mesh(p)%gtype == Icross) then
         do n = 1, sNy
           do m = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+m
-            jG = myYGlobalLo-1+(bj-1)*sNy+n
-            ptrX(iG,jG) = xC(m,n,1,1)
-            ptrY(iG,jG) = yC(m,n,1,1)
-            ptrM(iG,jG) = int(maskC(m,n,1,1,1))
-            ptrA(iG,jG) = rA(m,n,1,1)
+            iG = enea_tBaseX(tile)+m
+            jG = enea_tBaseY(tile)+n
+            ptrX(iG,jG) = xC(m,n,bi,bj)
+            ptrY(iG,jG) = yC(m,n,bi,bj)
+            ptrM(iG,jG) = int(maskC(m,n,1,bi,bj))
+            ptrA(iG,jG) = rA(m,n,bi,bj)
           end do
         end do
       else if (models(Iocean)%mesh(p)%gtype == Iupoint) then
         do n = 1, sNy
           do m = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+m
-            jG = myYGlobalLo-1+(bj-1)*sNy+n
-            ptrX(iG,jG) = xG(m,n,1,1)
-            ptrY(iG,jG) = yC(m,n,1,1)
-            ptrM(iG,jG) = int(maskW(m,n,1,1,1))
+            iG = enea_tBaseX(tile)+m
+            jG = enea_tBaseY(tile)+n
+            ptrX(iG,jG) = xG(m,n,bi,bj)
+            ptrY(iG,jG) = yC(m,n,bi,bj)
+            ptrM(iG,jG) = int(maskW(m,n,1,bi,bj))
           end do
         end do
       else if (models(Iocean)%mesh(p)%gtype == Ivpoint) then
         do n = 1, sNy
           do m = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+m
-            jG = myYGlobalLo-1+(bj-1)*sNy+n
-            ptrX(iG,jG) = xC(m,n,1,1)
-            ptrY(iG,jG) = yG(m,n,1,1)
-            ptrM(iG,jG) = int(maskS(m,n,1,1,1))
+            iG = enea_tBaseX(tile)+m
+            jG = enea_tBaseY(tile)+n
+            ptrX(iG,jG) = xC(m,n,bi,bj)
+            ptrY(iG,jG) = yG(m,n,bi,bj)
+            ptrM(iG,jG) = int(maskS(m,n,1,bi,bj))
           end do
         end do
+      end if
+
+      ! The ESMF grid has also the corners on the right and top edges of
+      ! the domain, needed by the conservative interpolation
+      if (models(Iocean)%mesh(p)%gtype == Idot) then
+        if (ubound(ptrX,1) > fNx) then
+          ptrX(fNx+1,:) = 2.0d0*ptrX(fNx,:)-ptrX(fNx-1,:)
+          ptrY(fNx+1,:) = 2.0d0*ptrY(fNx,:)-ptrY(fNx-1,:)
+        end if
+        if (ubound(ptrX,2) > fNy) then
+          ptrX(:,fNy+1) = 2.0d0*ptrX(:,fNy)-ptrX(:,fNy-1)
+          ptrY(:,fNy+1) = 2.0d0*ptrY(:,fNy)-ptrY(:,fNy-1)
+        end if
       end if
 
       if (debugLevel > 0) then
@@ -925,32 +1020,6 @@ module mod_esmf_ocn
                     lbound(xG, dim=1), ubound(xG, dim=1),               &
                     lbound(xG, dim=2), ubound(xG, dim=2)
       end if
-
-!-----------------------------------------------------------------------
-!     Create temporary arrays.
-!-----------------------------------------------------------------------
-
-       if (models(Iocean)%mesh(p)%gtype == Icross) then
-        arrX = ESMF_ArrayCreate(distGrid, ptrX,                         &
-                                indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                             line=__LINE__, file=FILENAME)) return
-
-        arrY = ESMF_ArrayCreate(distGrid, ptrY,                         &
-                                indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                             line=__LINE__, file=FILENAME)) return
-
-        arrM = ESMF_ArrayCreate(distGrid, ptrM,                         &
-                                indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                             line=__LINE__, file=FILENAME)) return
-
-        arrA = ESMF_ArrayCreate(distGrid, ptrA,                         &
-                                indexflag=ESMF_INDEX_DELOCAL, rc=rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                             line=__LINE__, file=FILENAME)) return
-       end if
 
 !-----------------------------------------------------------------------
 !     Nullify pointers
@@ -1003,11 +1072,34 @@ module mod_esmf_ocn
       i = minloc(models(Iocean)%mesh(:)%gtype, dim=1,                   &
                  mask=(models(Iocean)%mesh(:)%gtype == Icross))
 
+      call ESMF_GridGetCoord(models(Iocean)%grid, coordDim=1,           &
+                             staggerloc=ESMF_STAGGERLOC_CENTER,         &
+                             array=arrX, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+      call ESMF_GridGetCoord(models(Iocean)%grid, coordDim=2,           &
+                             staggerloc=ESMF_STAGGERLOC_CENTER,         &
+                             array=arrY, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+      call ESMF_GridGetItem(models(Iocean)%grid,                        &
+                            itemflag=ESMF_GRIDITEM_MASK,                &
+                            staggerloc=ESMF_STAGGERLOC_CENTER,          &
+                            array=arrM, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+      call ESMF_GridGetItem(models(Iocean)%grid,                        &
+                            itemflag=ESMF_GRIDITEM_AREA,                &
+                            staggerloc=ESMF_STAGGERLOC_CENTER,          &
+                            array=arrA, rc=rc)
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
+                             line=__LINE__, file=FILENAME)) return
+
       if (localPet == 0) then
-        allocate(models(Iocean)%mesh(i)%glon(Nx,Ny))
-        allocate(models(Iocean)%mesh(i)%glat(Nx,Ny))
-        allocate(models(Iocean)%mesh(i)%gmsk(Nx,Ny))
-        allocate(models(Iocean)%mesh(i)%gare(Nx,Ny))
+        allocate(models(Iocean)%mesh(i)%glon(fNx,fNy))
+        allocate(models(Iocean)%mesh(i)%glat(fNx,fNy))
+        allocate(models(Iocean)%mesh(i)%gmsk(fNx,fNy))
+        allocate(models(Iocean)%mesh(i)%gare(fNx,fNy))
       else
         allocate(models(Iocean)%mesh(i)%glon(0,0))
         allocate(models(Iocean)%mesh(i)%glat(0,0))
@@ -1032,26 +1124,6 @@ module mod_esmf_ocn
 
       call ESMF_ArrayGather(arrA, farray=models(Iocean)%mesh(i)%gare,   &
                             rootPet=0, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-!-----------------------------------------------------------------------
-!     Destroy temporary arrays
-!-----------------------------------------------------------------------
-
-      call ESMF_ArrayDestroy(arrX, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-      call ESMF_ArrayDestroy(arrY, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-      call ESMF_ArrayDestroy(arrM, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-      call ESMF_ArrayDestroy(arrA, rc=rc)
       if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
 
@@ -1534,7 +1606,6 @@ module mod_esmf_ocn
       integer :: i, j, ii, jj, bi, bj, iG, jG, imax, jmax, nr
       integer :: id, iunit
       integer :: iyear, iday, imonth, ihour, iminute, isec
-      integer :: LBi, UBi, LBj, UBj
       integer :: localPet, petCount, itemCount, localDECount
       integer :: comm !, ierr, is_ok, all_ok
       character(ESMF_MAXSTR) :: cname, ofile
@@ -1636,14 +1707,14 @@ module mod_esmf_ocn
           nullify(ptr)
         end do
         if (localPet .eq. 0) then
-          allocate (farrayDst(Nx,Ny))
+          allocate (farrayDst(fNx,fNy))
         else
           allocate (farrayDst(1,1))
         end if
         call ESMF_FieldGather(field, farrayDst, rootPet=0, rc=rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
                                line=__LINE__, file=FILENAME)) return
-        call init_rivers(vm, farrayDst, Nx, Ny, rc)
+        call init_rivers(vm, farrayDst, fNx, fNy, rc)
         if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,&
                                line=__LINE__, file=FILENAME)) return
         call map_rivers(vm, rc)
@@ -1739,10 +1810,11 @@ module mod_esmf_ocn
       sfac = models(Iocean)%importField(id)%scale_factor
       addo = models(Iocean)%importField(id)%add_offset
 
-      bi = 1
-      bj = 1
-      imax = Nx+1
-      jmax = Ny+1
+      bi = deBi(j)
+      bj = deBj(j)
+      imax = fNx+1
+      jmax = fNy+1
+      if (bi == 0) cycle     ! blank tile: nothing in MITgcm
 
       where (isnan(ptr)) ptr = MISSING_R8
 
@@ -1766,11 +1838,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_USTRESS) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              ustress_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              ustress_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1778,11 +1850,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_VSTRESS) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              vstress_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              vstress_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1790,11 +1862,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_LHFX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              hl_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              hl_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1802,11 +1874,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_SHFX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              hs_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              hs_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1814,11 +1886,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_HFLUX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              hflux_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              hflux_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1826,11 +1898,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_HFLUX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              hflux_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              hflux_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1838,11 +1910,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_SFLUX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              sflux_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              sflux_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1850,11 +1922,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_SWFLUX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              swflux_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              swflux_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1862,11 +1934,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_UWIND) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              uwind_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              uwind_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1874,11 +1946,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_VWIND) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              vwind_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              vwind_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1886,11 +1958,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_WSPEED) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              wspeed_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              wspeed_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1898,11 +1970,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_ATEMP) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              atemp_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              atemp_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1910,11 +1982,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_AQH) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              aqh_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              aqh_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1922,11 +1994,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_LWFLUX) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              lwflux_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              lwflux_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1934,11 +2006,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_EVAP) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              evap_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              evap_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1946,11 +2018,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_PRECIP) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              precip_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              precip_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1958,11 +2030,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_SNOWPRECIP) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              snowprecip_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              snowprecip_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1970,11 +2042,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_SWDOWN) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              swdown_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              swdown_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1982,11 +2054,11 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_LWDOWN) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              lwdown_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              lwdown_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
@@ -1994,24 +2066,17 @@ module mod_esmf_ocn
         WHAT_IS_IN_ESMF(HAS_ESMF_APRESSURE) = .true.
         do jj = 1-OLy, sNy+OLy
           do ii = 1-OLx, sNx+OLx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
             if ((iG > 0 .and. iG < imax) .and.                          &
                 (jG > 0 .and. jG < jmax) .and. ptr(iG,jG) < TOL_R8) then
-              apressure_ESMF(ii,jj,1,1) = (ptr(iG,jG)*sfac)+addo
+              apressure_ESMF(ii,jj,bi,bj) = (ptr(iG,jG)*sfac)+addo
             end if
           end do
         end do
       case ('rdis')
+        ! applied below, once for all the DEs
         WHAT_IS_IN_ESMF(HAS_ESMF_RUNOFF) = .true.
-        LBi = myXGlobalLo-1+(bi-1)*sNx+(1-OLx)
-        UBi = myXGlobalLo-1+(bi-1)*sNx+(sNx+OLx)
-        LBj = myYGlobalLo-1+(bj-1)*sNy+(1-OLy)
-        UBj = myYGlobalLo-1+(bj-1)*sNy+(sNy+OLy)
-        call put_river(vm, clock, LBi, UBi, LBj, UBj,                   &
-                       ptr, sfac, addo, rc)
-        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
-                               line=__LINE__, file=FILENAME)) return
       end select
 
 !-----------------------------------------------------------------------
@@ -2023,7 +2088,7 @@ module mod_esmf_ocn
                         iyear, imonth, iday, ihour, localPet, j
         iunit = localPet*10
         open(unit=iunit, file=trim(ofile)//'.txt')
-        call print_matrix(uwind_ESMF(:,:,1,1), 1-OLx, sNx+OLx,          &
+        call print_matrix(uwind_ESMF(:,:,bi,bj), 1-OLx, sNx+OLx,          &
                           1-OLy, sNy+OLy, 1, 1,                         &
                           localPet, iunit, "PTR/OCN/IMP")
         close(unit=iunit)
@@ -2039,6 +2104,18 @@ module mod_esmf_ocn
       end if
 
       end do
+
+!-----------------------------------------------------------------------
+!     River discharge: one call for all the DEs (it has collectives)
+!-----------------------------------------------------------------------
+
+      if (trim(adjustl(itemNameList(i))) == 'rdis') then
+        call put_river(vm, clock, field, localDECount,                  &
+                       models(Iocean)%importField(id)%scale_factor,     &
+                       models(Iocean)%importField(id)%add_offset, rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+      end if
 
 !-----------------------------------------------------------------------
 !     Debug: write field in netCDF format
@@ -2071,7 +2148,7 @@ module mod_esmf_ocn
              " [",I3.3,":",I3.3,"] - ",I4," ",A)
 #endif
  60   format(' PET(',I3,') - DE(',I2,') - ', A20, ' : ', 4I8)
- 70   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I1)
+ 70   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I3.3)
  80   format(A10,'_',A,'_',                                             &
              I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I2.2,'_',I2.2)
 
@@ -2206,82 +2283,83 @@ module mod_esmf_ocn
 !     Put data to export field
 !-----------------------------------------------------------------------
 
-      bi = 1
-      bj = 1
-      imax = Nx+1
-      jmax = Ny+1
+      bi = deBi(j)
+      bj = deBj(j)
+      imax = fNx+1
+      jmax = fNy+1
+      if (bi == 0) cycle     ! blank tile: nothing in MITgcm
 
       select case (trim(adjustl(itemNameList(i))))
       case ('mask2d')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = maskc(ii,jj,1,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = maskc(ii,jj,1,bi,bj)
           end do
         end do
       case ('depth')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = R_low(ii,jj,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = R_low(ii,jj,bi,bj)
           end do
         end do
       case ('sst')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = theta(ii,jj,1,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = theta(ii,jj,1,bi,bj)
           end do
         end do
       case ('ssfc')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = salt(ii,jj,1,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = salt(ii,jj,1,bi,bj)
           end do
         end do
       case ('ssh')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = etan(ii,jj,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = etan(ii,jj,bi,bj)
           end do
         end do
       case ('usfc')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = uvel(ii,jj,1,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = uvel(ii,jj,1,bi,bj)
           end do
         end do
       case ('vsfc')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = vvel(ii,jj,1,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = vvel(ii,jj,1,bi,bj)
           end do
         end do
       case ('empmr')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = sflux(ii,jj,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = sflux(ii,jj,bi,bj)
           end do
         end do
       case ('lsls')
         do jj = 1, sNy
           do ii = 1, sNx
-            iG = myXGlobalLo-1+(bi-1)*sNx+ii
-            jG = myYGlobalLo-1+(bj-1)*sNy+jj
-            ptr(iG,jG) = hflux(ii,jj,1,1)
+            iG = enea_tBaseX(deTile(j))+ii
+            jG = enea_tBaseY(deTile(j))+jj
+            ptr(iG,jG) = hflux(ii,jj,bi,bj)
           end do
         end do
       end select
@@ -2337,29 +2415,28 @@ module mod_esmf_ocn
 !     Format definition
 !-----------------------------------------------------------------------
 
- 90   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I1)
+ 90   format(A10,'_',A,'_',I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I4.4,'_',I3.3)
  100  format(A10,'_',A,'_',                                             &
              I4,'-',I2.2,'-',I2.2,'_',I2.2,'_',I2.2,'_',I2.2)
 
     end subroutine OCN_Put
 
-    subroutine put_river(vm, clock, LBi, UBi, LBj, UBj,               &
-                         ptr, sfac, addo, rc)
+    subroutine put_river(vm, clock, field, localDECount, sfac, addo, rc)
       use mod_mit_gcm, only : runoff_ESMF
-      use mod_mit_gcm, only : xG, yG
 
       implicit none
 
       type(ESMF_VM), intent(in) :: vm
       type(ESMF_Clock), intent(in) :: clock
-      integer, intent(in) :: LBi, UBi, LBj, UBj
-      real(ESMF_KIND_R8), intent(in) :: ptr(LBi:UBi,LBj:UBj)
+      type(ESMF_Field), intent(in) :: field
+      integer, intent(in) :: localDECount
       real(ESMF_KIND_R8), intent(in) :: sfac, addo
       integer, intent(inout) :: rc
 
+      real(ESMF_KIND_R8), pointer :: ptr(:,:)
       real(ESMF_KIND_R8) :: rdis, total
-      integer :: i, j, k, r, ii, jj, bi, bj
-      integer :: mm, ng, np, nr, localPet, petCount
+      integer :: i, j, k, r, ii, jj, bi, bj, de, t
+      integer :: mm, np, nr, localPet, petCount
       character(ESMF_MAXSTR) :: str
 
       type(ESMF_Time) :: currTime
@@ -2391,29 +2468,36 @@ module mod_esmf_ocn
 !-----------------------------------------------------------------------
 
       ! reinitialize temporary river discharge array
-      runoff_ESMF(1-OLx:sNx+OLx,1-OLy:sNy+OLy,nSx,nSy) = ZERO_R8
+      runoff_ESMF(1-OLx:sNx+OLx,1-OLy:sNy+OLy,1:nSx,1:nSy) = ZERO_R8
 
       ! get number of rivers
       nr = size(rivers, dim=1)
 
-      ! Each PET reads the discharge of the rivers it owns; a single
-      ! reduction then gives every PET all discharges (one collective per
-      ! call instead of one broadcast per river).
+      ! Each PET reads the discharge of the rivers it owns, from the DE
+      ! (tile) of the mouth; a single reduction then gives every PET all
+      ! discharges.
       rdisloc = ZERO_R8
-      do r = 1, nr
-        if (rivers(r)%isActive > 0 .and. localPet == rivers(r)%rootPet) then
+      do de = 0, localDECount-1
+        if (deBi(de) == 0) cycle
+        t = deTile(de)
+        call ESMF_FieldGet(field, localDE=de, farrayPtr=ptr, rc=rc)
+        if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,  &
+                               line=__LINE__, file=FILENAME)) return
+        do r = 1, nr
+          if (rivers(r)%isActive <= 0) cycle
+          if (tileOf(rivers(r)%iindex, rivers(r)%jindex) /= t) cycle
           rdis = ptr(rivers(r)%iindex,rivers(r)%jindex)
           if (rdis < TOL_R8) then
             rdisloc(r) = (rdis*sfac)+addo
           end if
-        end if
+        end do
+        nullify(ptr)
       end do
       call ESMF_VMAllReduce(vm, rdisloc, rdisall, nr,                  &
                             ESMF_REDUCE_SUM, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,   &
+      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
                              line=__LINE__, file=FILENAME)) return
-      bi = 1
-      bj = 1
+
       total = ZERO_R8
       do r = 1, nr
         if (rivers(r)%isActive > 0) then
@@ -2430,21 +2514,25 @@ module mod_esmf_ocn
           end if
 #endif
           total = total + rdis
-          ! apply as surface boundary condition
-          ! distribute data to the mapped ocean grid points; the global
-          ! indices are converted directly to local ones (halo included,
-          ! as before)
+          ! apply as surface boundary condition: distribute the data to
+          ! the mapped ocean grid points of each local tile (halo
+          ! included); the global indices are converted to local ones
           np = rivers(r)%mapSize
-          do k = 1, np
-            i = int(rivers(r)%mapTable(1,k))
-            j = int(rivers(r)%mapTable(2,k))
-            ii = i-(myXGlobalLo-1+(bi-1)*sNx)
-            jj = j-(myYGlobalLo-1+(bj-1)*sNy)
-            if (ii >= 1-OLx .and. ii <= sNx+OLx .and.            &
-                jj >= 1-OLy .and. jj <= sNy+OLy) then
-              runoff_ESMF(ii,jj,1,1) = runoff_ESMF(ii,jj,1,1)+   &
-                                   rdis*rivers(r)%mapTable(3,k)
-            end if
+          do bj = 1, nSy
+            do bi = 1, nSx
+              t = enea_myTile(bi,bj)
+              do k = 1, np
+                i = int(rivers(r)%mapTable(1,k))
+                j = int(rivers(r)%mapTable(2,k))
+                ii = i-enea_tBaseX(t)
+                jj = j-enea_tBaseY(t)
+                if (ii >= 1-OLx .and. ii <= sNx+OLx .and.              &
+                    jj >= 1-OLy .and. jj <= sNy+OLy) then
+                  runoff_ESMF(ii,jj,bi,bj) = runoff_ESMF(ii,jj,bi,bj)+ &
+                                       rdis*rivers(r)%mapTable(3,k)
+                end if
+              end do
+            end do
           end do
 
           ! print debug info
@@ -2468,6 +2556,53 @@ module mod_esmf_ocn
 
     end subroutine put_river
 
+    integer function tileOf(i, j)
+      implicit none
+      integer, intent(in) :: i, j
+!     Tile of the point (i,j) of the domain: tiles are numbered by rows
+!     from the south-west corner, also with exch2
+      tileOf = ((j-1)/sNy)*(fNx/sNx)+(i-1)/sNx+1
+    end function tileOf
+
+    subroutine read_blank_grid(rc)
+      implicit none
+      integer, intent(inout) :: rc
+!     Coordinates of the blank tiles, which MITgcm does not compute: from
+!     the grid files of the curvilinear grid, big-endian 32-bit reals
+      character(len=8), parameter :: fname(4) = (/ 'LONC.bin', 'LATC.bin', &
+                                                   'LONG.bin', 'LATG.bin' /)
+      integer :: k, iunit, ios
+      rc = ESMF_SUCCESS
+      if (allocated(blankLonC)) return
+      allocate(blankLonC(fNx,fNy), blankLatC(fNx,fNy))
+      allocate(blankLonG(fNx,fNy), blankLatG(fNx,fNy))
+      do k = 1, 4
+        open(newunit=iunit, file=trim(fname(k)), access='stream',       &
+             form='unformatted', convert='big_endian', status='old',    &
+             action='read', iostat=ios)
+        if (ios == 0) then
+          select case (k)
+          case (1)
+            read(iunit, iostat=ios) blankLonC
+          case (2)
+            read(iunit, iostat=ios) blankLatC
+          case (3)
+            read(iunit, iostat=ios) blankLonG
+          case (4)
+            read(iunit, iostat=ios) blankLatG
+          end select
+          close(iunit)
+        end if
+        if (ios /= 0) then
+          call ESMF_LogSetError(ESMF_RC_FILE_OPEN, rcToReturn=rc,       &
+               msg='blank tiles need the grid file '//trim(fname(k))//  &
+                   ' (curvilinear grid, 32-bit big-endian)',            &
+               line=__LINE__, file=FILENAME)
+          return
+        end if
+      end do
+    end subroutine read_blank_grid
+
     function findPet(vm, i, j, rc)
       implicit none
       integer :: findPet
@@ -2476,49 +2611,9 @@ module mod_esmf_ocn
       integer, intent(in) :: i, j
       integer, intent(inout) :: rc
 
-      integer :: k, n, m, bi, bj, iG, jG
-      integer :: petCount, localPet, rootPet, sendData(1)
-
+!     PET with the point (i,j): the owner of its tile
       rc = ESMF_SUCCESS
-
-!-----------------------------------------------------------------------
-!     Query VM
-!-----------------------------------------------------------------------
-
-      call ESMF_VMGet(vm, localPet=localPet, petCount=petCount, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-
-!-----------------------------------------------------------------------
-!     Find rootPET that has river discharge data
-!-----------------------------------------------------------------------
-
-      bj = 1
-      bi = 1
-
-      do k = 1, petCount
-        do n = 1, sNy
-          do m = 1, sNx
-            iG = mpi_myXGlobalLo(k)-1+(bi-1)*sNx+m
-            jG = mpi_myYGlobalLo(k)-1+(bj-1)*sNy+n
-            if (iG == i .and. jG == j) then
-              rootPet = k-1
-              exit
-            end if
-          end do
-        end do
-      end do
-
-!-----------------------------------------------------------------------
-!     Broadcast rootPET data to PETs
-!-----------------------------------------------------------------------
-
-      sendData(1) = rootPet
-      call ESMF_VMBroadcast(vm, bcstData=sendData, count=1,             &
-                            rootPet=rootPet, rc=rc)
-      if (ESMF_LogFoundError(rcToCheck=rc, msg=ESMF_LOGERR_PASSTHRU,    &
-                             line=__LINE__, file=FILENAME)) return
-      findPet = sendData(1)
+      findPet = tileOwner(tileOf(i, j))
     end function findPet
 
 end module mod_esmf_ocn

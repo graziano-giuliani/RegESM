@@ -302,7 +302,8 @@ module mod_utils
 !     Create field from base field attributes
 !-----------------------------------------------------------------------
 
-      if (localDECount == 1) then
+      ! the halo widths are the same for all the DEs
+      if (localDECount >= 1) then
         UTIL_FieldCreate = ESMF_FieldCreate(grid, arraySpec,            &
                                             staggerloc=staggerLoc,      &
                                             totalLWidth=tlw(:,1),       &

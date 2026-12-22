@@ -267,13 +267,13 @@ The run directory must have the executable, the two files of the driver and all 
 |---|---|
 | Driver | `regesm.x`, `namelist.rc`, `exfield.tbl` |
 | RegCM | its namelist, given as argument to `regesm.x`, and the directories defined there |
-| MITgcm | `data`, `data.*`, `eedata`, and the grid, initial condition and boundary files |
+| MITgcm | `data`, `data.*` (`data.exch2` for blank tiles), `eedata`, and the grid, initial condition and boundary files |
 | CHyM | `chym.namelist` (the name is fixed), the static file and, if used, the table of the reservoirs |
 
 Before the run check that:
 
 * start, stop and restart dates, and the calendar, are the same in `namelist.rc` and in the namelists of the models
-* the number of processes of OCN in **PETs** is the one of `SIZE.h` of MITgcm
+* the number of processes of OCN in **PETs** is the one of `SIZE.h` of MITgcm (nPx*nPy); with blank tiles `data.exch2` is in the run directory and its `blankList` was made from the bathymetry of the run
 * the total number of processes is the one required by **PETLayoutOption**: with **concurrent** and `PETs: 560 480 -1 0 0` they are 560+480 = 1040, with **sequential** they are the largest of the two
 
 Example for SLURM. Partition, account and modules depend on the system:

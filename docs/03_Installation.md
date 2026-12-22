@@ -100,7 +100,7 @@ cd $BASE/MITgcm
 bash desktop_install_gfortran.sh
 ```
 
-To use another system copy one of the scripts, its options file and its `SIZE.h`. The compiled files are in `build`, which is the directory to give to RegESM. The grid and the input files are described in the README of MED12-ocean-mit.
+To use another system copy one of the scripts, its options file and its `SIZE.h`. The compiled files are in `build`, which is the directory to give to RegESM. `SIZEFILE=SIZE_mine.h` chooses another `SIZE.h` from `code`, and `EXCH2=1` compiles pkg/exch2, needed for the blank tiles: the tiles with no sea point are left out (`blankList` in `data.exch2`, made by `tools/blank_tiles.py` of MED12-ocean-mit), so no process computes only land. RegESM gives the blank tiles to the ocean processes without computing them, and reads their coordinates from `LONC.bin`, `LATC.bin`, `LONG.bin` and `LATG.bin` in the run directory. The grid and the input files are described in the README of MED12-ocean-mit.
 
 ### 3.2.3 CHyM
 

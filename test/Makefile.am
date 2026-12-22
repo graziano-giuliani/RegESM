@@ -13,7 +13,8 @@
 #     here once more with stand-ins for RegCM, MITgcm and CHyM: it does not
 #     depend on the models given to configure and needs no input data.
 #
-TESTS = exchange_sequential.sh exchange_concurrent.sh exchange_debug.sh
+TESTS = exchange_sequential.sh exchange_concurrent.sh exchange_debug.sh \
+        exchange_blank.sh
 AM_TESTS_ENVIRONMENT = MPIRUN='$(MPIRUN)'; export MPIRUN; \
                        ESMFLIBPTH='$(ESMFLIBPTH)'; export ESMFLIBPTH;
 MPIRUN = mpirun
