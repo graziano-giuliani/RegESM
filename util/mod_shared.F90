@@ -426,6 +426,7 @@ module mod_shared
       real(ESMF_KIND_R8), dimension(:,:), allocatable :: distance
       real(ESMF_KIND_R8), dimension(:), allocatable :: dbuffer2
       real(ESMF_KIND_R8) :: totalArea, expectedArea, dbuffer1(1)
+      real(ESMF_KIND_R8) :: wsum
       real(ESMF_KIND_R8), dimension(:,:), allocatable :: mapping
 
       rc = ESMF_SUCCESS
@@ -526,9 +527,10 @@ module mod_shared
               call ESMF_Finalize(endflag=ESMF_END_ABORT)
             end if
 
-            allocate(mapping(2,np))
+            allocate(mapping(3,np))
             ngood = 0
             totalArea = ZERO_R8
+            wsum = ZERO_R8
             do i = imin, imax
               do j = jmin, jmax
                 if ((distance(i,j) <= rivers(r)%eRadius .and.         &
@@ -539,6 +541,11 @@ module mod_shared
                   totalArea = totalArea+models(Iocean)%mesh(k)%gare(i,j)
                   mapping(1,ngood) = i
                   mapping(2,ngood) = j
+                  ! weight decreasing with the distance from the mouth
+                  mapping(3,ngood) = river_shape(distance(i,j),         &
+                                                 rivers(r)%eRadius)
+                  wsum = wsum+mapping(3,ngood)*                         &
+                         models(Iocean)%mesh(k)%gare(i,j)
                 end if
               end do
             end do
@@ -546,11 +553,13 @@ module mod_shared
             rivers(r)%mapSize = ngood
             rivers(r)%mapArea = totalArea
             allocate(rivers(r)%mapTable(3,ngood))
-            ! calculate weights
+            ! weights (1/m2): the flux on a point is the discharge times
+            ! its weight, and the sum of weight*area is one, so that the
+            ! whole discharge is delivered
             do i = 1, ngood
               rivers(r)%mapTable(1,i) = mapping(1,i)
               rivers(r)%mapTable(2,i) = mapping(2,i)
-              rivers(r)%mapTable(3,i) = ONE_R8/totalArea
+              rivers(r)%mapTable(3,i) = mapping(3,i)/wsum
             end do
             deallocate(mapping)
           end if
@@ -601,6 +610,25 @@ module mod_shared
         end if
       end do
     end subroutine map_rivers
+
+!-----------------------------------------------------------------------
+!   Relative weight of an ocean point at distance d (km) from the river
+!   mouth, for a river of effective radius R (km): a Gaussian of standard
+!   deviation R/2, one at the mouth and exp(-2) = 0.14 at the edge of the
+!   radius. About 45% of the discharge falls within R/2 of the mouth
+!   (instead of 25% with a uniform weight), where the river plume is
+!   freshest. Same weight for all the points if R is zero.
+!-----------------------------------------------------------------------
+
+    pure real(ESMF_KIND_R8) function river_shape(d, R)
+      implicit none
+      real(ESMF_KIND_R8), intent(in) :: d, R
+      if (R > ZERO_R8) then
+        river_shape = exp(-2.0d0*(d/R)**2)
+      else
+        river_shape = ONE_R8
+      end if
+    end function river_shape
 
 !-----------------------------------------------------------------------
 !   Capitalize each letter if it is lowecase
